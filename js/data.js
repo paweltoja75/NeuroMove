@@ -92,6 +92,51 @@ export function pickProfile(answers) {
   return "challenge";
 }
 
+// Mini-gry dla umysłu. Mechanika gier jest w js/games.js.
+// atomic = krótka wersja na słabszy dzień, standard = zwykła wersja.
+export const GAMES = {
+  pairs: {
+    name: "Pary obrazków",
+    icon: "🃏",
+    stat: "pamiec",
+    rules: "Odkrywaj po dwie karty. Zapamiętuj, gdzie co leży, i znajdź wszystkie pary.",
+    atomic: "Krótka gra: znajdź 3 pary kart",
+    standard: "Odkrywaj karty i znajdź wszystkie pary",
+  },
+  sequence: {
+    name: "Powtórz kolejność",
+    icon: "🔷",
+    stat: "pamiec",
+    rules: "Patrz, które pola się podświetlają. Potem dotknij ich w tej samej kolejności.",
+    atomic: "Krótka gra: 2 rundy zapamiętywania kolejności",
+    standard: "Zapamiętaj kolejność podświetlonych pól — 3 rundy",
+  },
+  counting: {
+    name: "Liczenie w pamięci",
+    icon: "➕",
+    stat: "logika",
+    rules: "Policz w pamięci i dotknij dobrego wyniku. Nie ma limitu czasu.",
+    atomic: "Krótka gra: 3 proste działania",
+    standard: "5 działań do policzenia w pamięci",
+  },
+  pattern: {
+    name: "Dokończ ciąg",
+    icon: "🔢",
+    stat: "logika",
+    rules: "Znajdź regułę w ciągu liczb i wybierz liczbę, która pasuje na końcu.",
+    atomic: "Krótka gra: 3 ciągi liczb",
+    standard: "Odgadnij regułę w 4 ciągach liczb",
+  },
+  oddone: {
+    name: "Znajdź inny",
+    icon: "🔍",
+    stat: "koncentracja",
+    rules: "Wszystkie znaki są takie same oprócz jednego. Znajdź go i dotknij.",
+    atomic: "Krótka gra: 3 plansze",
+    standard: "Znajdź jeden inny znak na 5 planszach",
+  },
+};
+
 // Każde zadanie ma wersję „atomową” (słabszy dzień) i standardową.
 // focus: dla kogo zadanie pasuje najlepiej wg pyt. 1 (0 siedząca, 1 fizyczna, 2 zmienny).
 export const TASKS = [
@@ -177,46 +222,18 @@ export const TASKS = [
     xp: 10,
   },
   // --- Umysł ---
-  {
-    id: "count7",
+  // Zadania z polem "game" otwierają mini-grę (js/games.js), pozostałe są opisowe.
+  ...Object.entries(GAMES).map(([game, g]) => ({
+    id: `g-${game}`,
     type: "mind",
-    stat: "logika",
-    title: "Liczenie wstecz",
-    atomic: "Policz od 20 do 0 co 2",
-    standard: "Policz od 100 w dół co 7",
+    stat: g.stat,
+    game,
+    title: g.name,
+    atomic: g.atomic,
+    standard: g.standard,
     focus: [0, 1, 2],
     xp: 10,
-  },
-  {
-    id: "words",
-    type: "mind",
-    stat: "pamiec",
-    title: "Lista słów",
-    atomic: "Zapamiętaj 3 przedmioty w pokoju, zamknij oczy i wymień",
-    standard: "Zapamiętaj 7 przedmiotów, za 5 minut wymień je z pamięci",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
-  {
-    id: "yesterday",
-    type: "mind",
-    stat: "pamiec",
-    title: "Wczorajszy dzień",
-    atomic: "Przypomnij sobie wczorajszy obiad",
-    standard: "Odtwórz wczorajszy dzień godzina po godzinie",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
-  {
-    id: "letters",
-    type: "mind",
-    stat: "logika",
-    title: "Słowa na literę",
-    atomic: "Wymyśl 3 słowa na literę K",
-    standard: "Wymyśl 15 słów na literę K w minutę",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
+  })),
   {
     id: "breath",
     type: "mind",
@@ -224,16 +241,6 @@ export const TASKS = [
     title: "Skupiony oddech",
     atomic: "3 spokojne, głębokie oddechy",
     standard: "Licz oddechy do 10 i od nowa — 2 minuty",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
-  {
-    id: "colors",
-    type: "mind",
-    stat: "koncentracja",
-    title: "Szukanie kolorów",
-    atomic: "Znajdź wokół siebie 3 rzeczy w kolorze niebieskim",
-    standard: "Znajdź po 3 rzeczy w 5 różnych kolorach",
     focus: [0, 1, 2],
     xp: 10,
   },

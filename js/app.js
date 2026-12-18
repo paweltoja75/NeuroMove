@@ -1,9 +1,11 @@
-import { STATS, QUIZ, PROFILES, TASKS, pickProfile } from "./data.js";
+import { STATS, QUIZ, PROFILES, TASKS, GAMES, pickProfile } from "./data.js";
+import { PLAYERS, LEVEL_NAMES } from "./games.js";
 
 const STORAGE_KEY = "neuromove.v1";
 const XP_PER_STAT_LEVEL = 50;
 const XP_ATOMIC = 5;
 const XP_STANDARD = 10;
+const XP_GAME_LEVEL_BONUS = 2; // dodatkowe punkty za każdy wyższy poziom gry
 
 const app = document.getElementById("app");
 
@@ -15,7 +17,9 @@ function defaultState() {
     profile: null,
     settings: { fontScale: 1, contrast: false, mindOff: false },
     xp: Object.fromEntries(Object.keys(STATS).map((k) => [k, 0])),
-    history: {}, // "RRRR-MM-DD": { xp, done: [taskId] }
+    history: {}, // "RRRR-MM-DD": { xp, done: [taskId], games: liczba rozegranych gier }
+    gameLevel: {}, // poziom trudności każdej gry: 1–3
+    gameStats: { played: 0, perfect: 0 },
     today: null, // { date, tasks: [taskId], weak: bool }
   };
 }
@@ -31,6 +35,8 @@ function loadState() {
       ...saved,
       settings: { ...base.settings, ...saved.settings },
       xp: { ...base.xp, ...saved.xp },
+      gameLevel: { ...base.gameLevel, ...saved.gameLevel },
+      gameStats: { ...base.gameStats, ...saved.gameStats },
     };
   } catch {
     return defaultState();
@@ -41,6 +47,9 @@ let state = loadState();
 let quizStep = 0;
 let quizAnswers = {};
 let view = state.profile ? "dashboard" : "welcome";
+let currentGame = null; // { gameId, taskId, level, short }
+let lastResult = null;
+let gameCleanup = null;
 
 function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -103,7 +112,8 @@ function pickTasks(type, count, rand, exclude = []) {
 
 function ensureToday() {
   const key = dateKey();
-  if (state.today?.date === key) return;
+  // Zadania z poprzednich wersji aplikacji (już nieistniejące) wymuszają nowe losowanie.
+  if (state.today?.date === key && state.today.tasks.every(taskById)) return;
   const profile = PROFILES[state.profile];
   const rand = seededRandom(key + state.profile);
   const mindCount = state.settings.mindOff ? 0 : state.answers.puzzles === 0 ? 1 : profile.mindTasks;
@@ -153,8 +163,26 @@ function badges() {
     { icon: "🗓️", name: "7 aktywnych dni", got: days >= 7 },
     { icon: "🔟", name: "10 zadań", got: done >= 10 },
     { icon: "⭐", name: "Poziom 3 w statystyce", got: levels.some((l) => l >= 3) },
+    { icon: "🎮", name: "5 rozegranych gier", got: state.gameStats.played >= 5 },
+    { icon: "🌟", name: "Gra na 3 gwiazdki", got: state.gameStats.perfect >= 1 },
   ];
 }
+
+function gameLevel(gameId) {
+  return state.gameLevel[gameId] ?? (state.answers?.puzzles === 2 ? 2 : 1);
+}
+
+function gameXp(level, short) {
+  return short ? XP_ATOMIC : XP_STANDARD + (level - 1) * XP_GAME_LEVEL_BONUS;
+}
+
+function taskXp(t) {
+  if (state.today.weak) return XP_ATOMIC;
+  return t.game ? gameXp(gameLevel(t.game), false) : XP_STANDARD;
+}
+
+const bodyLeft = () => state.today.tasks.filter((id) => taskById(id).type === "body" && !todayDone().includes(id));
+const mindLeft = () => state.today.tasks.filter((id) => taskById(id).type === "mind" && !todayDone().includes(id));
 
 function applySettings() {
   document.documentElement.style.setProperty("--font-scale", state.settings.fontScale);
@@ -237,13 +265,18 @@ function taskCard(id) {
   const s = STATS[t.stat];
   return `
     <article class="task ${t.type} ${done ? "done" : ""}">
-      <div class="task-meta">${t.type === "body" ? "Ciało" : "Umysł"} · ${s.icon} ${esc(s.name)}${done ? "" : ` · +${weak ? XP_ATOMIC : XP_STANDARD} pkt`}</div>
+      <div class="task-meta">${t.type === "body" ? "Ciało" : t.game ? "Gra" : "Umysł"} · ${s.icon} ${esc(s.name)}${
+        t.game && !weak ? ` · ${LEVEL_NAMES[gameLevel(t.game) - 1]}` : ""
+      }${done ? "" : ` · +${taskXp(t)} pkt`}</div>
       <h3>${esc(t.title)}</h3>
       <p class="task-text">${esc(weak ? t.atomic : t.standard)}</p>
       <div class="task-actions">
         ${
           done
             ? `<span class="done-label">✔ Zrobione</span>`
+            : t.game
+            ? `<button class="btn primary" data-action="play" data-id="${id}">▶ Zagraj</button>
+               <button class="btn ghost" data-action="swap" data-id="${id}" aria-label="Wymień na inne zadanie">↻ Inne</button>`
             : `<button class="btn primary" data-action="done" data-id="${id}">Zrobione</button>
                <button class="btn ghost" data-action="swap" data-id="${id}" aria-label="Wymień na inne zadanie">↻ Inne</button>`
         }
@@ -302,6 +335,26 @@ function renderDashboard() {
       <p class="muted">Aktywne dni łącznie: <strong>${activeDaysCount()}</strong>. Liczy się każdy dzień, w którym coś zrobisz — przerwa niczego nie kasuje.</p>
     </section>`;
 
+  const gamesSection = state.settings.mindOff
+    ? ""
+    : `<section class="card">
+        <h2>Gry dla umysłu</h2>
+        <p class="muted small">Zagraj kiedy chcesz — każda gra dodaje punkty do statystyk umysłu.</p>
+        <div class="game-list">
+          ${Object.entries(GAMES)
+            .map(
+              ([gid, g]) => `
+            <button class="btn game-item" data-action="play-free" data-game="${gid}">
+              <span class="game-icon" aria-hidden="true">${g.icon}</span>
+              <span class="game-name">${esc(g.name)}<span class="muted small">${STATS[g.stat].icon} ${esc(STATS[g.stat].name)} · ${
+                LEVEL_NAMES[gameLevel(gid) - 1]
+              }</span></span>
+            </button>`
+            )
+            .join("")}
+        </div>
+      </section>`;
+
   const badgesSection = `
     <section class="card">
       <h2>Odznaki</h2>
@@ -342,6 +395,7 @@ function renderDashboard() {
       <p class="muted small">Ćwicz w swoim tempie. Jeśli coś boli, przerwij.</p>
     </section>
 
+    ${gamesSection}
     ${statsSection}
     ${extras.join("")}
     ${challengeSection}`;
@@ -388,17 +442,183 @@ function renderSettings() {
     </section>`;
 }
 
+// ---------- Gry ----------
+
+function renderGameIntro() {
+  const g = GAMES[currentGame.gameId];
+  const s = STATS[g.stat];
+  const levelPicker = currentGame.short
+    ? `<p class="note">Słabszy dzień — zagrasz w krótką, łatwą wersję. To też się liczy!</p>`
+    : `<h3>Poziom trudności</h3>
+       <div class="segmented">
+         ${LEVEL_NAMES.map(
+           (name, i) =>
+             `<button class="btn ${currentGame.level === i + 1 ? "selected" : ""}" data-action="game-level" data-value="${i + 1}">${name}</button>`
+         ).join("")}
+       </div>
+       <p class="muted small">Poziom dopasowuje się sam: po bezbłędnej grze rośnie, po trudnej — maleje.</p>`;
+  return `
+    <header class="topbar">
+      <button class="btn ghost" data-action="go-dashboard">← Wróć</button>
+      <span></span>
+    </header>
+    <section class="card center-text">
+      <div class="logo" aria-hidden="true">${g.icon}</div>
+      <h1>${esc(g.name)}</h1>
+      <p class="muted">${s.icon} Ćwiczy: ${esc(s.name)}</p>
+      <p class="lead">${esc(g.rules)}</p>
+      ${levelPicker}
+      <button class="btn primary big" data-action="game-start">Start</button>
+    </section>`;
+}
+
+function renderGame() {
+  const g = GAMES[currentGame.gameId];
+  return `
+    <header class="topbar">
+      <div class="title">${g.icon} ${esc(g.name)}</div>
+      <button class="btn ghost" data-action="go-dashboard">✕ Zakończ</button>
+    </header>
+    <section class="card game" id="game-root"></section>
+    <p class="muted small center-text">Bez pośpiechu — nie ma limitu czasu.</p>`;
+}
+
+function nextStepCard() {
+  const nextBody = bodyLeft()[0];
+  if (nextBody) {
+    const t = taskById(nextBody);
+    return `
+      <div class="next-step body">
+        <p class="task-meta">Teraz coś dla ciała</p>
+        <h3>${esc(t.title)}</h3>
+        <p>${esc(state.today.weak ? t.atomic : t.standard)}</p>
+        <button class="btn primary" data-action="done" data-id="${t.id}">Zrobione</button>
+      </div>`;
+  }
+  const nextMind = mindLeft()[0];
+  if (nextMind) {
+    const t = taskById(nextMind);
+    return `
+      <div class="next-step mind">
+        <p class="task-meta">Teraz coś dla głowy</p>
+        <h3>${esc(t.title)}</h3>
+        ${
+          t.game
+            ? `<button class="btn primary" data-action="play" data-id="${t.id}">▶ Zagraj</button>`
+            : `<p>${esc(state.today.weak ? t.atomic : t.standard)}</p>
+               <button class="btn primary" data-action="done" data-id="${t.id}">Zrobione</button>`
+        }
+      </div>`;
+  }
+  return `<p class="success">Wszystkie zadania na dziś zrobione! 🎉</p>`;
+}
+
+function renderGameResult() {
+  const r = lastResult;
+  const g = GAMES[r.gameId];
+  const stars = "★".repeat(r.stars) + "☆".repeat(3 - r.stars);
+  const praise = ["Dobra robota — każda gra trenuje mózg!", "Bardzo dobrze!", "Znakomicie!"][r.stars - 1];
+  return `
+    <section class="card center-text">
+      <div class="logo" aria-hidden="true">${g.icon}</div>
+      <div class="stars" aria-label="${r.stars} z 3 gwiazdek">${stars}</div>
+      <h1>${praise}</h1>
+      <p class="lead">${esc(r.summary)}</p>
+      <p class="pill">+${r.gained} pkt · ${STATS[g.stat].icon} ${esc(STATS[g.stat].name)}</p>
+      ${r.statLevel ? `<p class="success">Nowy poziom! ${esc(STATS[g.stat].name)}: poziom ${r.statLevel} ⭐</p>` : ""}
+      ${r.levelNote ? `<p class="muted">${esc(r.levelNote)}</p>` : ""}
+    </section>
+    ${r.taskId ? `<section class="card">${nextStepCard()}</section>` : ""}
+    <div class="stack">
+      <button class="btn" data-action="play-free" data-game="${r.gameId}">↻ Zagraj jeszcze raz</button>
+      <button class="btn" data-action="go-dashboard">Wróć do zadań</button>
+    </div>`;
+}
+
+// Pętla dnia: po ruchu proponujemy grę dla głowy.
+function renderLoop() {
+  return `
+    <section class="screen center">
+      <div class="logo" aria-hidden="true">💪➡️🧠</div>
+      <h1>Ruch zrobiony!</h1>
+      <p class="lead">Ciało jest rozgrzane — to dobry moment na chwilę dla głowy.</p>
+      <div class="card full">${nextStepCard()}</div>
+      <button class="btn ghost" data-action="go-dashboard">Później</button>
+    </section>`;
+}
+
+function addXp(stat, gained, key = dateKey()) {
+  const levelBefore = Math.floor(state.xp[stat] / XP_PER_STAT_LEVEL);
+  const day = state.history[key] ?? { xp: 0, done: [] };
+  day.xp += gained;
+  state.history[key] = day;
+  state.xp[stat] += gained;
+  const levelAfter = Math.floor(state.xp[stat] / XP_PER_STAT_LEVEL);
+  return levelAfter > levelBefore ? levelAfter + 1 : 0;
+}
+
+function finishGame(result) {
+  const { gameId, taskId, level, short } = currentGame;
+  const g = GAMES[gameId];
+  const key = dateKey();
+  const isTask = taskId && !todayDone().includes(taskId);
+  const full = gameXp(level, short);
+  const gained = isTask ? full : Math.ceil(full / 2);
+  const statLevel = addXp(g.stat, gained, key);
+  const day = state.history[key];
+  if (isTask) day.done.push(taskId);
+  day.games = (day.games ?? 0) + 1;
+  state.gameStats.played++;
+  if (result.stars === 3) state.gameStats.perfect++;
+
+  // Automatyczne dopasowanie trudności (krótka wersja nie zmienia poziomu).
+  let levelNote = "";
+  if (!short) {
+    if (result.stars === 3 && level < 3) {
+      state.gameLevel[gameId] = level + 1;
+      levelNote = `Świetnie Ci idzie — następnym razem poziom: ${LEVEL_NAMES[level]}.`;
+    } else if (result.stars === 1 && level > 1) {
+      state.gameLevel[gameId] = level - 1;
+      levelNote = `Następnym razem trochę łatwiej: ${LEVEL_NAMES[level - 2]}.`;
+    } else {
+      state.gameLevel[gameId] = level;
+    }
+  }
+  save();
+  lastResult = { ...result, gameId, taskId: isTask ? taskId : null, gained, statLevel, levelNote };
+  view = "game-result";
+  render();
+}
+
+function openGame(gameId, taskId = null) {
+  const short = Boolean(taskId && state.today?.weak);
+  currentGame = { gameId, taskId, short, level: short ? 1 : gameLevel(gameId) };
+  view = "game-intro";
+}
+
 function render() {
   applySettings();
+  if (gameCleanup) {
+    gameCleanup();
+    gameCleanup = null;
+  }
   const views = {
     welcome: renderWelcome,
     quiz: renderQuiz,
     result: renderResult,
     dashboard: renderDashboard,
     settings: renderSettings,
+    "game-intro": renderGameIntro,
+    game: renderGame,
+    "game-result": renderGameResult,
+    loop: renderLoop,
   };
   app.innerHTML = views[view]();
   window.scrollTo(0, 0);
+  if (view === "game") {
+    const { gameId, level, short } = currentGame;
+    gameCleanup = PLAYERS[gameId](document.getElementById("game-root"), { level, short, onFinish: finishGame });
+  }
 }
 
 // ---------- Komunikaty ----------
@@ -422,23 +642,22 @@ function toast(message) {
 
 function completeTask(id) {
   const t = taskById(id);
-  const key = dateKey();
-  const gained = state.today.weak ? XP_ATOMIC : XP_STANDARD;
-  const day = state.history[key] ?? { xp: 0, done: [] };
-  if (day.done.includes(id)) return;
-  const levelBefore = Math.floor(state.xp[t.stat] / XP_PER_STAT_LEVEL);
-  day.done.push(id);
-  day.xp += gained;
-  state.history[key] = day;
-  state.xp[t.stat] += gained;
+  if (todayDone().includes(id)) return;
+  const gained = taskXp(t);
+  const statLevel = addXp(t.stat, gained);
+  state.history[dateKey()].done.push(id);
   save();
 
-  const levelAfter = Math.floor(state.xp[t.stat] / XP_PER_STAT_LEVEL);
   const statName = STATS[t.stat].name;
-  const mindLeft = state.today.tasks.some((tid) => taskById(tid).type === "mind" && !day.done.includes(tid));
   let msg = `Brawo! +${gained} pkt do: ${statName}.`;
-  if (levelAfter > levelBefore) msg = `Nowy poziom! ${statName}: poziom ${levelAfter + 1} ⭐`;
-  else if (t.type === "body" && mindLeft) msg += " Teraz może coś dla głowy? 🧠";
+  if (statLevel) msg = `Nowy poziom! ${statName}: poziom ${statLevel} ⭐`;
+  // Pętla dnia: po ostatnim ćwiczeniu dla ciała od razu proponujemy grę dla głowy.
+  if (t.type === "body" && bodyLeft().length === 0 && mindLeft().length > 0) {
+    view = "loop";
+  } else {
+    view = "dashboard";
+    if (t.type === "body" && mindLeft().length > 0 && !statLevel) msg += " Teraz może coś dla głowy? 🧠";
+  }
   render();
   toast(msg);
 }
@@ -492,6 +711,18 @@ app.addEventListener("click", (e) => {
     case "done":
       completeTask(id);
       return;
+    case "play":
+      openGame(taskById(id).game, id);
+      break;
+    case "play-free":
+      openGame(btn.dataset.game);
+      break;
+    case "game-level":
+      currentGame.level = Number(value);
+      break;
+    case "game-start":
+      view = "game";
+      break;
     case "swap":
       swapTask(id);
       return;

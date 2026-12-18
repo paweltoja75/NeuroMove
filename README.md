@@ -37,4 +37,24 @@ Statyczna strona (HTML + CSS + JavaScript, bez instalacji i budowania), działa 
 Uruchomienie lokalne: `python3 -m http.server` w katalogu repo i otwarcie `http://localhost:8000`.
 Publikacja: GitHub Pages (Settings → Pages → gałąź `main`, katalog `/`).
 
-Pliki: `index.html`, `css/style.css`, `js/data.js` (quiz, profile, zadania), `js/app.js` (logika i widoki).
+## Gry dla umysłu i pętla dnia (krok 3)
+
+Zadania umysłowe to teraz prawdziwe mini-gry (bez limitu czasu, duże pola, pomyłka niczego nie kasuje):
+
+| Gra | Statystyka | Na czym polega |
+| --- | --- | --- |
+| Pary obrazków | Pamięć | odkrywanie kart i szukanie par (3 / 6 / 8 par) |
+| Powtórz kolejność | Pamięć | zapamiętanie kolejności podświetlonych pól (kształt + kolor) |
+| Liczenie w pamięci | Logika | dodawanie i odejmowanie, na trudnym też mnożenie |
+| Dokończ ciąg | Logika | odgadnięcie reguły w ciągu liczb |
+| Znajdź inny | Koncentracja | jeden inny znak na planszy 3×3 / 4×4 / 5×5 |
+
+- 3 poziomy trudności: wybór ręczny przed grą, a po grze poziom dopasowuje się sam
+  (3 gwiazdki → trudniej, 1 gwiazdka → łatwiej). Startowy poziom zależy od pytania 4 z quizu.
+- „Słabszy dzień” uruchamia krótką, łatwą wersję gry.
+- Gra z listy zadań daje pełne punkty i odhacza zadanie; dodatkowe gry (sekcja „Gry dla umysłu”) dają połowę.
+- Pętla dnia: po ostatnim ćwiczeniu dla ciała aplikacja proponuje grę dla głowy, a po grze — kolejne ćwiczenie.
+- Nowe odznaki: „5 rozegranych gier”, „Gra na 3 gwiazdki”.
+
+Pliki: `index.html`, `css/style.css`, `js/data.js` (quiz, profile, zadania, opisy gier),
+`js/games.js` (mechanika mini-gier), `js/app.js` (logika i widoki).
