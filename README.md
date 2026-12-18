@@ -22,3 +22,19 @@ oraz gry logiczne i pamięciowe, które pomagają utrzymać sprawność fizyczn�
 4. Później: kamera AI do weryfikacji ćwiczeń.
 
 Szczegóły koncepcji: dokument „NeuroMove — Koncepcja aplikacji i quiz onboardingowy”.
+
+## Prototyp webowy (krok 2)
+
+Statyczna strona (HTML + CSS + JavaScript, bez instalacji i budowania), działa w przeglądarce telefonu z Androidem.
+
+- Quiz onboardingowy: 5 pytań, jedno na ekran, duże przyciski.
+- 3 profile startowe: „Zero oporu”, „Równowaga”, „Tryb wyzwań”.
+- Pulpit: zadania na dziś z przyciskiem „Zrobione”, przełącznik „Słabszy dzień” (wersje atomowe),
+  przycisk „Inne” do wymiany zadania, paski statystyk RPG, ostatnie 7 dni i odznaki.
+- Ustawienia: wielkość tekstu (A / A+ / A++), wysoki kontrast, wyłączenie zadań umysłowych.
+- Postępy zapisywane są tylko na urządzeniu (localStorage).
+
+Uruchomienie lokalne: `python3 -m http.server` w katalogu repo i otwarcie `http://localhost:8000`.
+Publikacja: GitHub Pages (Settings → Pages → gałąź `main`, katalog `/`).
+
+Pliki: `index.html`, `css/style.css`, `js/data.js` (quiz, profile, zadania), `js/app.js` (logika i widoki).
