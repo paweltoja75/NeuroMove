@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.paweltoja75.neuromove",
+  "appName": "NeuroMove",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#f6f4ee"
+  }
+}

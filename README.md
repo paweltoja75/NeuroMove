@@ -58,3 +58,23 @@ Zadania umysłowe to teraz prawdziwe mini-gry (bez limitu czasu, duże pola, pom
 
 Pliki: `index.html`, `css/style.css`, `js/data.js` (quiz, profile, zadania, opisy gier),
 `js/games.js` (mechanika mini-gier), `js/app.js` (logika i widoki).
+
+## Aplikacja na Androida (APK)
+
+Ta sama aplikacja jest pakowana jako natywna aplikacja na Androida przez
+[Capacitor](https://capacitorjs.com/) — działa offline, dane zostają w telefonie.
+
+- Budowanie: GitHub Actions (`.github/workflows/android.yml`). Każdy PR daje plik APK
+  w zakładce **Actions → artefakty**, a każda zmiana na `main` tworzy nowe
+  **Release** z plikiem `NeuroMove.apk`.
+- Instalacja: na telefonie otwórz stronę *Releases* repozytorium, pobierz
+  `NeuroMove.apk`, otwórz plik i zezwól przeglądarce na „instalowanie nieznanych aplikacji”.
+- Podpis: domyślnie klucz `signing/neuromove-sideload.jks` (hasło `neuromove`) — wystarczy
+  do instalacji ręcznej i aktualizacji. Przed publikacją w Google Play trzeba ustawić własny,
+  tajny klucz w sekretach repozytorium: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- Lokalnie (Node 24, JDK 21, Android SDK): `npm install && npm run android:init`,
+  potem `cd android && ./gradlew assembleRelease`.
+
+Katalogi `www/` i `android/` są generowane i nie trafiają do repozytorium; ikony aplikacji
+powstają z plików w `assets/`.
