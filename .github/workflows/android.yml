@@ -1,0 +1,93 @@
+name: Android APK
+
+# Buduje aplikację NeuroMove na Androida (Capacitor) i publikuje plik APK.
+# - każdy PR / ręczne uruchomienie: APK jako artefakt do pobrania
+# - push na main: dodatkowo nowe wydanie (Release) z plikiem NeuroMove.apk
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Instalacja zależności
+        run: npm install --no-audit --no-fund
+
+      - name: Projekt Android (Capacitor) + ikony
+        run: npm run android:init
+
+      - name: Numer wersji
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"$VERSION_NAME\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Budowanie APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Podpisanie APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Podpis kluczem z sekretów repozytorium"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            KS="$RUNNER_TEMP/release.jks"
+          else
+            echo "Podpis kluczem do instalacji ręcznej (signing/neuromove-sideload.jks)"
+            KS=signing/neuromove-sideload.jks
+            KEYSTORE_PASSWORD=neuromove; KEY_ALIAS=neuromove; KEY_PASSWORD=neuromove
+          fi
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          IN=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/zipalign" -f -p 4 "$IN" aligned.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+            --out NeuroMove.apk aligned.apk
+          "$BT/apksigner" verify --print-certs NeuroMove.apk
+          ls -lh NeuroMove.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NeuroMove-${{ env.VERSION_NAME }}
+          path: NeuroMove.apk
+
+      - name: Wydanie (Release)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          name: NeuroMove ${{ env.VERSION_NAME }}
+          make_latest: true
+          files: NeuroMove.apk
+          body: |
+            Aplikacja NeuroMove na Androida.
+            Na telefonie pobierz plik **NeuroMove.apk** poniżej, otwórz go i zezwól na instalację.
