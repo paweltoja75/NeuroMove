@@ -17,6 +17,32 @@
   font-size: calc(20px * var(--font-scale));
 }
 
+/* Ciemny tryb (Ustawienia → Wygląd). Wysoki kontrast niżej ma pierwszeństwo. */
+body.dark {
+  color-scheme: dark;
+  --bg: #15191b;
+  --card: #1f2528;
+  --text: #eef2f0;
+  --muted: #a9b4b0;
+  --line: #3a4448;
+  --primary: #5fbf9f;
+  --primary-text: #0d1f19;
+  --body: #ff9a66;
+  --body-soft: #3a2418;
+  --mind: #8fb0ff;
+  --mind-soft: #1d2a45;
+  --success: #6fd47f;
+  --danger: #ff7a70;
+}
+body.dark .ink-red { color: #ff7b7b; }
+body.dark .ink-blue { color: #7fa8ff; }
+body.dark .ink-green { color: #63d873; }
+body.dark .ink-yellow { color: #ffd84d; }
+body.dark .tag.weak { background: #4a3410; color: #ffd99a; }
+body.dark .tag.strong { background: #183d22; color: #a8ebb6; }
+body.dark .sec-label { color: color-mix(in srgb, var(--sec) 55%, #ffffff); }
+body.dark .btn.right, body.dark .btn.wrong, body.dark .odd-cell.right, body.dark .odd-cell.wrong { color: #0d1214; }
+
 body.high-contrast {
   --bg: #000000;
   --card: #111111;
@@ -309,3 +335,6 @@ body.high-contrast .tag { background: transparent; border: 2px solid var(--text)
 .shape.test rect { fill: #7b4bb7; }
 body.high-contrast .shape.ref rect { fill: #5fd6e6; }
 body.high-contrast .shape.test rect { fill: #d6a8ff; }
+
+body.high-contrast { color-scheme: dark; }
+.segmented.theme .btn { padding: 10px 8px; font-size: 0.95rem; }

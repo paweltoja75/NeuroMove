@@ -20,7 +20,7 @@ function defaultState() {
   return {
     answers: null,
     profile: null,
-    settings: { fontScale: 1, contrast: false },
+    settings: { fontScale: 1, contrast: false, theme: "auto" }, // theme: "light" | "dark" | "auto" (jak w telefonie)
     points: 0,
     history: {}, // "RRRR-MM-DD": { points, plays: liczba gier, workout: [gameId ukończone w treningu dnia] }
     gameLevel: {}, // poziom trudności każdej gry: 1–3
@@ -267,9 +267,17 @@ function badges() {
   ];
 }
 
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+systemDark.addEventListener?.("change", () => applySettings());
+
 function applySettings() {
   document.documentElement.style.setProperty("--font-scale", state.settings.fontScale);
   document.body.classList.toggle("high-contrast", state.settings.contrast);
+  const theme = state.settings.theme ?? "auto";
+  const dark = theme === "dark" || (theme === "auto" && systemDark.matches);
+  document.body.classList.toggle("dark", dark && !state.settings.contrast);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = state.settings.contrast ? "#000000" : dark ? "#15191b" : "#2f6f5e";
 }
 
 // ---------- Widoki: start i quiz ----------
@@ -584,6 +592,16 @@ function renderSettings() {
       <div class="segmented">
         ${sizes
           .map(([v, label]) => `<button class="btn ${s.fontScale === v ? "selected" : ""}" data-action="font" data-value="${v}">${label}</button>`)
+          .join("")}
+      </div>
+      <h2>Wygląd</h2>
+      <div class="segmented theme">
+        ${[
+          ["light", "☀️ Jasny"],
+          ["dark", "🌙 Ciemny"],
+          ["auto", "📱 Jak w telefonie"],
+        ]
+          .map(([v, label]) => `<button class="btn ${(s.theme ?? "auto") === v ? "selected" : ""}" data-action="theme" data-value="${v}">${label}</button>`)
           .join("")}
       </div>
       <label class="switch">
@@ -904,6 +922,10 @@ app.addEventListener("click", (e) => {
       break;
     case "game-start":
       view = "game";
+      break;
+    case "theme":
+      state.settings.theme = value;
+      save();
       break;
     case "font":
       state.settings.fontScale = Number(value);
