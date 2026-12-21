@@ -1,7 +1,8 @@
 // NeuroMove — mechanika mini-gier dla umysłu.
 // Każda gra: play(root, { level, short, onFinish }) rysuje się w `root` i zwraca funkcję sprzątającą.
 // level: 1 (łatwy), 2 (średni), 3 (trudny). short: krótka wersja na słabszy dzień.
-// onFinish({ stars: 1–3, summary }) — wywoływane raz, na końcu gry.
+// onFinish({ stars: 1–3, summary, score?, param? }) — wywoływane raz, na końcu gry.
+// Gry z płynną trudnością (np. Błysk) dostają `param` z poprzedniej gry i zwracają nowy `param` oraz własny `score`.
 // Zasady przyjazne seniorom: brak limitu czasu, duże pola, pomyłka niczego nie kasuje.
 
 export const LEVEL_NAMES = ["Łatwy", "Średni", "Trudny"];
@@ -49,7 +50,7 @@ function setup(root, onTap) {
 }
 
 // Gra z pytaniami i 3 odpowiedziami (liczenie, ciągi).
-function quizGame(root, { count, makeQuestion, onFinish, label }) {
+function quizGame(root, { count, makeQuestion, onFinish, label, twoStarMax = Math.floor(count / 2), threeStarMax = 0 }) {
   let index = 0;
   let wrong = 0;
   let answered = null; // { chosen, correct }
@@ -87,7 +88,7 @@ function quizGame(root, { count, makeQuestion, onFinish, label }) {
       index++;
       if (index >= count) {
         onFinish({
-          stars: starsFor(wrong, 0, Math.floor(count / 2)),
+          stars: starsFor(wrong, threeStarMax, twoStarMax),
           summary: `Dobre odpowiedzi: ${count - wrong} z ${count}.`,
         });
         return;
@@ -671,4 +672,217 @@ function anagram(root, { level, short, onFinish }) {
   return cleanup;
 }
 
-export const PLAYERS = { pairs, sequence, counting, pattern, oddone, colors, anagram };
+// ---------- 8. Błysk (Szybkość) ----------
+// Wzorowane na treningu szybkości przetwarzania z badania ACTIVE (Useful Field of View):
+// pojazd w środku + gwiazdka na obrzeżu pokazane przez ułamek sekundy. Czas pokazu zmienia się
+// schodkowo: 3 dobre odpowiedzi z rzędu = krócej, błąd = dłużej (celem jest ok. 80% trafień).
+// Na odpowiedź nie ma limitu czasu.
+
+const FLASH_TARGETS = [
+  { symbol: "🚗", name: "samochód" },
+  { symbol: "🚚", name: "ciężarówka" },
+];
+const FLASH_SLOTS = [0, 1, 2, 3, 5, 6, 7, 8]; // pola siatki 3×3 bez środka (4)
+const FLASH_START = [800, 500, 320]; // ms, start dla poziomu 1–3, gdy gra jest nowa
+const FLASH_MIN = 50;
+const FLASH_MAX = 1500;
+
+// Wynik 100–900 z czasu pokazu w skali logarytmicznej: 1500 ms → 100, 50 ms → 900.
+export function flashScore(ms) {
+  const t = (Math.log(FLASH_MAX) - Math.log(ms)) / (Math.log(FLASH_MAX) - Math.log(FLASH_MIN));
+  return Math.round(Math.min(900, Math.max(100, 100 + t * 800)));
+}
+
+function flash(root, { level, short, param, onFinish }) {
+  const trials = short ? 6 : 12;
+  let ms = Math.min(FLASH_MAX, Math.max(FLASH_MIN, param ? param * 1.15 : FLASH_START[(short ? 1 : level) - 1]));
+  const startMs = ms;
+  let trial = 0;
+  let streakOk = 0;
+  let hadError = false;
+  let correctCount = 0;
+  let phase = "ready"; // ready | show | mask | center | where | feedback
+  let t; // { target, slot }
+  let answer = {};
+  let message = "";
+
+  function cell(i) {
+    if (phase === "show") {
+      if (i === 4) return `<span class="flash-target">${FLASH_TARGETS[t.target].symbol}</span>`;
+      if (i === t.slot) return `<span class="flash-star">⭐</span>`;
+      return "";
+    }
+    if (phase === "mask") return `<span class="flash-mask">▦</span>`;
+    if (phase === "where") return i === 4 ? "" : `<button class="flash-pick" data-g="slot-${i}" aria-label="Pole ${i + 1}">?</button>`;
+    if (phase === "feedback") {
+      if (i === 4) return `<span class="flash-target">${FLASH_TARGETS[t.target].symbol}</span>`;
+      if (i === t.slot) return `<span class="flash-star ok">⭐</span>`;
+      if (i === answer.slot) return `<span class="flash-miss">✕</span>`;
+    }
+    return "";
+  }
+
+  function draw() {
+    const prompt =
+      phase === "ready" ? "Patrz na środek planszy."
+      : phase === "center" ? "Co było w środku?"
+      : phase === "where" ? "Gdzie była gwiazdka?"
+      : "&nbsp;";
+    root.innerHTML = `
+      <p class="game-status">Pokaz ${Math.min(trial + 1, trials)} z ${trials} · ${Math.round(ms)} ms</p>
+      <p class="game-prompt">${prompt}</p>
+      <div class="flash-grid ${phase}">
+        ${Array.from({ length: 9 }, (_, i) => `<div class="flash-cell ${i === 4 ? "mid" : ""}">${cell(i)}</div>`).join("")}
+      </div>
+      ${
+        phase === "center"
+          ? `<div class="answers words">${FLASH_TARGETS.map(
+              (f, i) => `<button class="btn answer word" data-g="target-${i}">${f.symbol} ${f.name}</button>`
+            ).join("")}</div>`
+          : ""
+      }
+      ${phase === "ready" ? `<button class="btn primary big" data-g="go">Pokaż</button>` : ""}
+      <p class="feedback">${message || "&nbsp;"}</p>`;
+  }
+
+  function runTrial() {
+    t = { target: rnd(FLASH_TARGETS.length), slot: pick(FLASH_SLOTS) };
+    answer = {};
+    message = "";
+    phase = "show";
+    draw();
+    later(() => {
+      phase = "mask";
+      draw();
+      later(() => {
+        phase = "center";
+        draw();
+      }, 350);
+    }, ms);
+  }
+
+  function judge() {
+    const ok = answer.target === t.target && answer.slot === t.slot;
+    if (ok) {
+      correctCount++;
+      streakOk++;
+      // Do pierwszego błędu schodzimy szybciej (co 2 trafienia), potem co 3.
+      if (streakOk >= (hadError ? 3 : 2)) {
+        ms = Math.max(FLASH_MIN, ms * 0.8);
+        streakOk = 0;
+      }
+      message = "Dobrze! 👍";
+    } else {
+      streakOk = 0;
+      hadError = true;
+      ms = Math.min(FLASH_MAX, ms * 1.25);
+      message = answer.target !== t.target ? `W środku był: ${FLASH_TARGETS[t.target].name}.` : "Gwiazdka była w zaznaczonym miejscu.";
+    }
+    phase = "feedback";
+    draw();
+    later(() => {
+      trial++;
+      if (trial >= trials) {
+        const score = flashScore(ms);
+        const stars = ms <= startMs * 0.8 ? 3 : ms <= startMs * 1.05 ? 2 : 1;
+        onFinish({
+          stars,
+          score,
+          param: Math.round(ms),
+          summary: `Trafienia: ${correctCount} z ${trials}. Czas pokazu: ${Math.round(startMs)} → ${Math.round(ms)} ms.`,
+        });
+        return;
+      }
+      runTrial();
+    }, ok ? 900 : 1800);
+  }
+
+  const { later, cleanup } = setup(root, (value) => {
+    if (value === "go" && phase === "ready") {
+      runTrial();
+    } else if (value.startsWith("target-") && phase === "center") {
+      answer.target = Number(value.slice(7));
+      phase = "where";
+      draw();
+    } else if (value.startsWith("slot-") && phase === "where") {
+      answer.slot = Number(value.slice(5));
+      judge();
+    }
+  });
+
+  draw();
+  return cleanup;
+}
+
+// ---------- 9. Obróć figurę (Przestrzeń) ----------
+// Rotacja umysłowa: czy obrócona figura to ta sama, czy lustrzane odbicie.
+// Figury są chiralne (odbicie nigdy nie jest obrotem), więc zawsze jest jedna dobra odpowiedź.
+
+const SHAPES = [
+  // poziom 1: 4 kratki
+  [
+    [[0, 0], [0, 1], [0, 2], [1, 2]], // L
+    [[0, 0], [1, 0], [1, 1], [2, 1]], // S
+  ],
+  // poziom 2: 5 kratek
+  [
+    [[1, 0], [2, 0], [0, 1], [1, 1], [1, 2]], // F
+    [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2]], // P
+    [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1]], // Y
+    [[0, 0], [0, 1], [1, 1], [1, 2], [1, 3]], // N
+  ],
+  // poziom 3: 6 kratek
+  [
+    [[0, 0], [1, 0], [1, 1], [1, 2], [2, 2], [2, 3]],
+    [[0, 0], [0, 1], [1, 1], [2, 1], [2, 2], [3, 1]],
+    [[1, 0], [0, 1], [1, 1], [2, 1], [2, 2], [2, 3]],
+  ],
+];
+const ROTATE_ANGLES = [
+  [90, 180, 270],
+  [90, 180, 270],
+  [45, 90, 135, 180, 225, 270, 315],
+];
+
+function shapeSvg(cells, angle, mirror, cls) {
+  const xs = cells.map(([x]) => x);
+  const ys = cells.map(([, y]) => y);
+  const cx = (Math.min(...xs) + Math.max(...xs) + 1) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys) + 1) / 2;
+  const rects = cells
+    .map(([x, y]) => `<rect x="${x - cx}" y="${y - cy}" width="1" height="1" rx="0.12"/>`)
+    .join("");
+  return `<svg class="shape ${cls}" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true">
+    <g transform="rotate(${angle}) scale(${mirror ? -1 : 1},1)">${rects}</g></svg>`;
+}
+
+function rotateQuestion(level) {
+  const cells = pick(SHAPES[level - 1]);
+  const mirror = Math.random() < 0.5;
+  const angle = pick(ROTATE_ANGLES[level - 1]);
+  const baseAngle = level === 1 ? 0 : pick([0, 90, 180, 270]);
+  return {
+    text: `<div class="shape-pair">
+      <figure>${shapeSvg(cells, baseAngle, false, "ref")}<figcaption>Wzór</figcaption></figure>
+      <figure>${shapeSvg(cells, baseAngle + angle, mirror, "test")}<figcaption>Obrócona</figcaption></figure>
+    </div>`,
+    prompt: "Czy to ta sama figura?",
+    answer: mirror ? "Odbicie" : "Ta sama",
+    options: ["Ta sama", "Odbicie"],
+    optionClass: "word",
+  };
+}
+
+function rotate(root, { level, short, onFinish }) {
+  const count = short ? 5 : 10;
+  return quizGame(root, {
+    count,
+    label: "Figura",
+    makeQuestion: () => rotateQuestion(short ? 1 : level),
+    onFinish,
+    threeStarMax: short ? 0 : 1,
+    twoStarMax: short ? 1 : 3,
+  });
+}
+
+export const PLAYERS = { pairs, sequence, counting, pattern, oddone, colors, anagram, flash, rotate };
