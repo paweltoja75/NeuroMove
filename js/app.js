@@ -1,11 +1,13 @@
-import { STATS, QUIZ, PROFILES, TASKS, GAMES, pickProfile } from "./data.js";
+import { AREAS, QUIZ, PROFILES, GAMES, FOCUS_AREAS, pickProfile, startLevel } from "./data.js";
 import { PLAYERS, LEVEL_NAMES } from "./games.js";
 
-const STORAGE_KEY = "neuromove.v1";
-const XP_PER_STAT_LEVEL = 50;
-const XP_ATOMIC = 5;
-const XP_STANDARD = 10;
-const XP_GAME_LEVEL_BONUS = 2; // dodatkowe punkty za każdy wyższy poziom gry
+// v2: gra tylko dla umysłu. Postępy z wersji „ciało + umysł” (v1) nie są przenoszone.
+const STORAGE_KEY = "neuromove.v2";
+const POINTS_SHORT = 5;
+const POINTS_GAME = 10;
+const POINTS_LEVEL_BONUS = 2; // dodatkowe punkty za każdy wyższy poziom gry
+const POINTS_PER_PLAYER_LEVEL = 100;
+const MAX_SCORE = 900; // wynik gry: 100 (łatwy, 1 gwiazdka) … 900 (trudny, 3 gwiazdki)
 
 const app = document.getElementById("app");
 
@@ -15,12 +17,14 @@ function defaultState() {
   return {
     answers: null,
     profile: null,
-    settings: { fontScale: 1, contrast: false, mindOff: false },
-    xp: Object.fromEntries(Object.keys(STATS).map((k) => [k, 0])),
-    history: {}, // "RRRR-MM-DD": { xp, done: [taskId], games: liczba rozegranych gier }
+    settings: { fontScale: 1, contrast: false },
+    points: 0,
+    history: {}, // "RRRR-MM-DD": { points, plays: liczba gier, workout: [gameId ukończone w treningu dnia] }
     gameLevel: {}, // poziom trudności każdej gry: 1–3
-    gameStats: { played: 0, perfect: 0 },
-    today: null, // { date, tasks: [taskId], weak: bool }
+    rating: {}, // wynik każdej gry (100–900), średnia ważona ostatnich rozgrywek
+    best: {}, // rekord każdej gry
+    stats: { played: 0, perfect: 0, records: 0 },
+    today: null, // { date, games: [gameId], short: bool }
   };
 }
 
@@ -34,9 +38,7 @@ function loadState() {
       ...base,
       ...saved,
       settings: { ...base.settings, ...saved.settings },
-      xp: { ...base.xp, ...saved.xp },
-      gameLevel: { ...base.gameLevel, ...saved.gameLevel },
-      gameStats: { ...base.gameStats, ...saved.gameStats },
+      stats: { ...base.stats, ...saved.stats },
     };
   } catch {
     return defaultState();
@@ -47,7 +49,7 @@ let state = loadState();
 let quizStep = 0;
 let quizAnswers = {};
 let view = state.profile ? "dashboard" : "welcome";
-let currentGame = null; // { gameId, taskId, level, short }
+let currentGame = null; // { gameId, level, short, workout }
 let lastResult = null;
 let gameCleanup = null;
 
@@ -60,6 +62,12 @@ function save() {
 function dateKey(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function daysAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d;
 }
 
 function seededRandom(seedText) {
@@ -85,126 +93,121 @@ function esc(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-const taskById = (id) => TASKS.find((t) => t.id === id);
+const focusArea = () => FOCUS_AREAS[state.answers?.focus] ?? "pamiec";
 
-// Wybiera zadania na dziś: różne statystyki, dopasowane do rytmu dnia (pyt. 1).
-function pickTasks(type, count, rand, exclude = []) {
-  const focus = state.answers?.day ?? 2;
-  const pool = TASKS.filter((t) => t.type === type && !exclude.includes(t.id));
-  const preferred = shuffle(pool.filter((t) => t.focus.includes(focus)), rand);
-  const rest = shuffle(pool.filter((t) => !t.focus.includes(focus)), rand);
-  const ordered = [...preferred, ...rest];
+function gameLevel(gameId) {
+  return state.gameLevel[gameId] ?? startLevel(state.answers);
+}
+
+function gamePoints(level, short) {
+  return short ? POINTS_SHORT : POINTS_GAME + (level - 1) * POINTS_LEVEL_BONUS;
+}
+
+function playScore(level, stars, short) {
+  return short ? stars * 100 : ((level - 1) * 3 + stars) * 100;
+}
+
+// Wynik obszaru = średnia wyników gier z tego obszaru (tylko gier już rozegranych).
+function areaScore(area) {
+  const scores = Object.keys(GAMES)
+    .filter((g) => GAMES[g].area === area && state.rating[g])
+    .map((g) => state.rating[g]);
+  return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+}
+
+function brainScore() {
+  const scores = Object.keys(AREAS).map(areaScore).filter(Boolean);
+  return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+}
+
+// Trening dnia: różne obszary, obszar z pyt. 4 zawsze w środku, najsłabszy obszar ma pierwszeństwo.
+function pickWorkout(count, rand) {
+  const focus = focusArea();
+  const areas = Object.keys(AREAS).sort((a, b) => {
+    if (a === focus) return -1;
+    if (b === focus) return 1;
+    return areaScore(a) - areaScore(b) || rand() - 0.5;
+  });
+  const byArea = Object.fromEntries(areas.map((a) => [a, shuffle(Object.keys(GAMES).filter((g) => GAMES[g].area === a), rand)]));
   const picked = [];
-  const usedStats = new Set();
-  for (const t of ordered) {
-    if (picked.length >= count) break;
-    if (!usedStats.has(t.stat)) {
-      picked.push(t);
-      usedStats.add(t.stat);
+  while (picked.length < count) {
+    let added = false;
+    for (const a of areas) {
+      const next = byArea[a].shift();
+      if (next && picked.length < count) {
+        picked.push(next);
+        added = true;
+      }
     }
+    if (!added) break;
   }
-  for (const t of ordered) {
-    if (picked.length >= count) break;
-    if (!picked.includes(t)) picked.push(t);
-  }
-  return picked.map((t) => t.id);
+  return shuffle(picked, rand);
 }
 
 function ensureToday() {
   const key = dateKey();
-  // Zadania z poprzednich wersji aplikacji (już nieistniejące) wymuszają nowe losowanie.
-  if (state.today?.date === key && state.today.tasks.every(taskById)) return;
+  if (state.today?.date === key && state.today.games.every((g) => GAMES[g])) return;
   const profile = PROFILES[state.profile];
-  const rand = seededRandom(key + state.profile);
-  const mindCount = state.settings.mindOff ? 0 : state.answers.puzzles === 0 ? 1 : profile.mindTasks;
-  state.today = {
-    date: key,
-    weak: profile.level === "atomic",
-    tasks: [...pickTasks("body", profile.bodyTasks, rand), ...pickTasks("mind", mindCount, rand)],
-  };
+  state.today = { date: key, short: profile.short, games: pickWorkout(profile.games, seededRandom(key + state.profile)) };
   save();
 }
 
-function todayDone() {
-  return state.history[dateKey()]?.done ?? [];
-}
+const dayInfo = (key = dateKey()) => state.history[key] ?? { points: 0, plays: 0, workout: [] };
+const workoutDone = () => dayInfo().workout;
+const workoutLeft = () => state.today.games.filter((g) => !workoutDone().includes(g));
 
-function activeDaysCount() {
-  return Object.values(state.history).filter((d) => d.done.length > 0).length;
-}
-
-function totalDone() {
-  return Object.values(state.history).reduce((n, d) => n + d.done.length, 0);
-}
-
-function lastDays(n) {
-  const days = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const key = dateKey(d);
-    days.push({ key, date: d, xp: state.history[key]?.xp ?? 0, done: state.history[key]?.done.length ?? 0 });
+// Seria: kolejne dni z co najmniej jedną grą. Dzisiejszy dzień bez gry jeszcze jej nie przerywa.
+function streak() {
+  let n = 0;
+  let i = (dayInfo().plays ?? 0) > 0 ? 0 : 1;
+  while ((dayInfo(dateKey(daysAgo(i))).plays ?? 0) > 0) {
+    n++;
+    i++;
   }
-  return days;
+  return n;
 }
+
+const activeDays = () => Object.values(state.history).filter((d) => d.plays > 0).length;
+const workoutsCompleted = () =>
+  Object.entries(state.history).filter(([, d]) => (d.workout?.length ?? 0) >= (d.workoutSize ?? 99)).length;
 
 function badges() {
-  const days = activeDaysCount();
-  const done = totalDone();
-  const bothInOneDay = Object.values(state.history).some((d) => {
-    const types = new Set(d.done.map((id) => taskById(id)?.type));
-    return types.has("body") && types.has("mind");
-  });
-  const levels = Object.values(state.xp).map((x) => Math.floor(x / XP_PER_STAT_LEVEL) + 1);
+  const best = Math.max(0, ...Object.keys(AREAS).map(areaScore));
+  const s = streak();
   return [
-    { icon: "👣", name: "Pierwszy krok", got: done >= 1 },
-    { icon: "🧠💪", name: "Ciało i umysł", got: bothInOneDay },
-    { icon: "📅", name: "3 aktywne dni", got: days >= 3 },
-    { icon: "🗓️", name: "7 aktywnych dni", got: days >= 7 },
-    { icon: "🔟", name: "10 zadań", got: done >= 10 },
-    { icon: "⭐", name: "Poziom 3 w statystyce", got: levels.some((l) => l >= 3) },
-    { icon: "🎮", name: "5 rozegranych gier", got: state.gameStats.played >= 5 },
-    { icon: "🌟", name: "Gra na 3 gwiazdki", got: state.gameStats.perfect >= 1 },
+    { icon: "👣", name: "Pierwsza gra", got: state.stats.played >= 1 },
+    { icon: "✅", name: "Trening dnia ukończony", got: workoutsCompleted() >= 1 },
+    { icon: "🔥", name: "Seria 3 dni", got: s >= 3 },
+    { icon: "🗓️", name: "7 aktywnych dni", got: activeDays() >= 7 },
+    { icon: "🎮", name: "25 rozegranych gier", got: state.stats.played >= 25 },
+    { icon: "🌟", name: "Gra na 3 gwiazdki", got: state.stats.perfect >= 1 },
+    { icon: "🏆", name: "Pobity rekord", got: state.stats.records >= 1 },
+    { icon: "🧭", name: "Wszystkie obszary", got: Object.keys(AREAS).every((a) => areaScore(a) > 0) },
+    { icon: "💎", name: "Wynik 600 w obszarze", got: best >= 600 },
   ];
 }
-
-function gameLevel(gameId) {
-  return state.gameLevel[gameId] ?? (state.answers?.puzzles === 2 ? 2 : 1);
-}
-
-function gameXp(level, short) {
-  return short ? XP_ATOMIC : XP_STANDARD + (level - 1) * XP_GAME_LEVEL_BONUS;
-}
-
-function taskXp(t) {
-  if (state.today.weak) return XP_ATOMIC;
-  return t.game ? gameXp(gameLevel(t.game), false) : XP_STANDARD;
-}
-
-const bodyLeft = () => state.today.tasks.filter((id) => taskById(id).type === "body" && !todayDone().includes(id));
-const mindLeft = () => state.today.tasks.filter((id) => taskById(id).type === "mind" && !todayDone().includes(id));
 
 function applySettings() {
   document.documentElement.style.setProperty("--font-scale", state.settings.fontScale);
   document.body.classList.toggle("high-contrast", state.settings.contrast);
 }
 
-// ---------- Widoki ----------
+// ---------- Widoki: start i quiz ----------
 
 function renderWelcome() {
   return `
     <section class="screen center">
-      <div class="logo" aria-hidden="true">🧠💪</div>
+      <div class="logo" aria-hidden="true">🧠</div>
       <h1>NeuroMove</h1>
-      <p class="lead">Codziennie trochę ruchu i trochę ćwiczeń dla głowy. Bez presji, w Twoim tempie.</p>
-      <p>Odpowiedz na 5 krótkich pytań, a dobierzemy zadania na start.</p>
+      <p class="lead">Codzienny trening dla głowy: pamięć, logika, skupienie i słowa. Kilka minut dziennie, bez presji i bez limitu czasu.</p>
+      <p>Odpowiedz na 5 krótkich pytań, a dobierzemy gry na start.</p>
       <button class="btn primary big" data-action="start-quiz">Zaczynamy</button>
     </section>`;
 }
 
 function renderQuiz() {
   const q = QUIZ[quizStep];
-  const letters = ["A", "B", "C"];
+  const letters = ["A", "B", "C", "D"];
   return `
     <section class="screen">
       <div class="quiz-top">
@@ -230,71 +233,65 @@ function renderQuiz() {
 
 function renderResult() {
   const p = PROFILES[state.profile];
+  const area = AREAS[focusArea()];
   return `
     <section class="screen center">
       <p class="muted">Twój profil startowy</p>
       <div class="logo" aria-hidden="true">${p.icon}</div>
       <h1>${esc(p.name)}</h1>
       <p class="lead">${esc(p.summary)}</p>
+      <p>W każdym treningu będzie gra na: <strong>${area.icon} ${esc(area.name)}</strong>.</p>
       <p class="muted">Profil możesz zmienić w każdej chwili w ustawieniach.</p>
-      <button class="btn primary big" data-action="go-dashboard">Pokaż moje zadania</button>
+      <button class="btn primary big" data-action="go-dashboard">Pokaż trening dnia</button>
     </section>`;
 }
 
-function statCard(key) {
-  const s = STATS[key];
-  const xp = state.xp[key];
-  const level = Math.floor(xp / XP_PER_STAT_LEVEL) + 1;
-  const pct = ((xp % XP_PER_STAT_LEVEL) / XP_PER_STAT_LEVEL) * 100;
+// ---------- Widoki: pulpit ----------
+
+function areaCard(key) {
+  const a = AREAS[key];
+  const score = areaScore(key);
   return `
     <div class="stat">
       <div class="stat-head">
-        <span>${s.icon} ${esc(s.name)}</span>
-        <span class="stat-level">Poz. ${level}</span>
+        <span>${a.icon} ${esc(a.name)}</span>
+        <span class="stat-level">${score ? score : "—"}</span>
       </div>
-      <div class="bar ${s.group}" role="progressbar" aria-label="${esc(s.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
-        <div style="width:${pct}%"></div>
+      <div class="bar mind" role="progressbar" aria-label="${esc(a.name)}" aria-valuemin="0" aria-valuemax="${MAX_SCORE}" aria-valuenow="${score}">
+        <div style="width:${(score / MAX_SCORE) * 100}%"></div>
       </div>
     </div>`;
 }
 
-function taskCard(id) {
-  const t = taskById(id);
-  const done = todayDone().includes(id);
-  const weak = state.today.weak;
-  const s = STATS[t.stat];
+function workoutItem(gameId, i) {
+  const g = GAMES[gameId];
+  const a = AREAS[g.area];
+  const done = workoutDone().includes(gameId);
+  const isNext = !done && workoutLeft()[0] === gameId;
   return `
-    <article class="task ${t.type} ${done ? "done" : ""}">
-      <div class="task-meta">${t.type === "body" ? "Ciało" : t.game ? "Gra" : "Umysł"} · ${s.icon} ${esc(s.name)}${
-        t.game && !weak ? ` · ${LEVEL_NAMES[gameLevel(t.game) - 1]}` : ""
-      }${done ? "" : ` · +${taskXp(t)} pkt`}</div>
-      <h3>${esc(t.title)}</h3>
-      <p class="task-text">${esc(weak ? t.atomic : t.standard)}</p>
-      <div class="task-actions">
-        ${
-          done
-            ? `<span class="done-label">✔ Zrobione</span>`
-            : t.game
-            ? `<button class="btn primary" data-action="play" data-id="${id}">▶ Zagraj</button>
-               <button class="btn ghost" data-action="swap" data-id="${id}" aria-label="Wymień na inne zadanie">↻ Inne</button>`
-            : `<button class="btn primary" data-action="done" data-id="${id}">Zrobione</button>
-               <button class="btn ghost" data-action="swap" data-id="${id}" aria-label="Wymień na inne zadanie">↻ Inne</button>`
-        }
-      </div>
-    </article>`;
+    <li class="workout-item ${done ? "done" : ""} ${isNext ? "next" : ""}">
+      <span class="workout-num" aria-hidden="true">${done ? "✔" : i + 1}</span>
+      <span class="game-icon" aria-hidden="true">${g.icon}</span>
+      <span class="game-name">${esc(g.name)}<span class="muted small">${a.icon} ${esc(a.name)}${
+        state.today.short ? " · krótka wersja" : ` · ${LEVEL_NAMES[gameLevel(gameId) - 1]}`
+      }</span></span>
+    </li>`;
 }
 
 function renderWeek() {
-  const days = lastDays(7);
   const names = ["Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"];
-  const max = Math.max(XP_STANDARD * 3, ...days.map((d) => d.xp));
+  const days = Array.from({ length: 7 }, (_, k) => {
+    const date = daysAgo(6 - k);
+    return { date, ...dayInfo(dateKey(date)) };
+  });
+  const max = Math.max(POINTS_GAME * 3, ...days.map((d) => d.points));
   return `
     <div class="week">
       ${days
         .map(
           (d) => `
-        <div class="day ${d.done ? "active" : ""}">
-          <div class="day-bar"><div style="height:${(d.xp / max) * 100}%"></div></div>
+        <div class="day ${d.plays ? "active" : ""}">
+          <div class="day-bar"><div style="height:${(d.points / max) * 100}%"></div></div>
           <span class="day-name">${names[d.date.getDay()]}</span>
         </div>`
         )
@@ -314,46 +311,66 @@ function renderBadges() {
 function renderDashboard() {
   ensureToday();
   const p = PROFILES[state.profile];
-  const doneCount = state.today.tasks.filter((id) => todayDone().includes(id)).length;
-  const total = state.today.tasks.length;
-  const totalXp = Object.values(state.xp).reduce((a, b) => a + b, 0);
+  const left = workoutLeft();
+  const total = state.today.games.length;
+  const doneCount = total - left.length;
   const motivation = state.answers.motivation;
+  const s = streak();
+  const score = brainScore();
 
-  const statsSection = `
+  const workoutSection = `
+    <section class="card workout">
+      <div class="row space">
+        <h2>Trening dnia</h2>
+        <span class="pill">${doneCount} / ${total}</span>
+      </div>
+      <ol class="workout-list">${state.today.games.map(workoutItem).join("")}</ol>
+      ${
+        left.length
+          ? `<button class="btn primary big" data-action="workout">${doneCount ? "▶ Graj dalej" : "▶ Zacznij trening"}</button>`
+          : `<p class="success">Trening na dziś ukończony. Świetna robota! 🎉</p>`
+      }
+      <label class="switch">
+        <input type="checkbox" data-action="short" ${state.today.short ? "checked" : ""}>
+        <span>Krótki trening — łatwe, krótkie wersje gier</span>
+      </label>
+    </section>`;
+
+  const brainSection = `
     <section class="card">
-      <h2>Twoje statystyki</h2>
-      <h3 class="group-title">Ciało</h3>
-      ${["sila", "wytrzymalosc", "mobilnosc"].map(statCard).join("")}
-      <h3 class="group-title">Umysł</h3>
-      ${["logika", "pamiec", "koncentracja"].map(statCard).join("")}
+      <div class="row space">
+        <h2>Twój mózg</h2>
+        <span class="pill" title="Wynik NeuroMove">${score ? `${score} pkt` : "—"}</span>
+      </div>
+      <p class="muted small">Wynik każdego obszaru rośnie, gdy grasz na wyższych poziomach i zdobywasz więcej gwiazdek (najwyżej ${MAX_SCORE}).</p>
+      ${Object.keys(AREAS).map(areaCard).join("")}
+    </section>`;
+
+  const gamesSection = `
+    <section class="card">
+      <h2>Wszystkie gry</h2>
+      <p class="muted small">Zagraj, kiedy chcesz — dodatkowa gra daje połowę punktów.</p>
+      <div class="game-list">
+        ${Object.entries(GAMES)
+          .map(
+            ([gid, g]) => `
+          <button class="btn game-item" data-action="play-free" data-game="${gid}">
+            <span class="game-icon" aria-hidden="true">${g.icon}</span>
+            <span class="game-name">${esc(g.name)}<span class="muted small">${AREAS[g.area].icon} ${esc(AREAS[g.area].name)} · ${
+              LEVEL_NAMES[gameLevel(gid) - 1]
+            }${state.best[gid] ? ` · rekord ${state.best[gid]}` : ""}</span></span>
+          </button>`
+          )
+          .join("")}
+      </div>
     </section>`;
 
   const progressSection = `
     <section class="card">
       <h2>Ostatnie 7 dni</h2>
       ${renderWeek()}
-      <p class="muted">Aktywne dni łącznie: <strong>${activeDaysCount()}</strong>. Liczy się każdy dzień, w którym coś zrobisz — przerwa niczego nie kasuje.</p>
+      <p class="muted">Aktywne dni łącznie: <strong>${activeDays()}</strong>. Przerwa kasuje tylko serię — punkty i wyniki zostają.</p>
     </section>`;
-
-  const gamesSection = state.settings.mindOff
-    ? ""
-    : `<section class="card">
-        <h2>Gry dla umysłu</h2>
-        <p class="muted small">Zagraj kiedy chcesz — każda gra dodaje punkty do statystyk umysłu.</p>
-        <div class="game-list">
-          ${Object.entries(GAMES)
-            .map(
-              ([gid, g]) => `
-            <button class="btn game-item" data-action="play-free" data-game="${gid}">
-              <span class="game-icon" aria-hidden="true">${g.icon}</span>
-              <span class="game-name">${esc(g.name)}<span class="muted small">${STATS[g.stat].icon} ${esc(STATS[g.stat].name)} · ${
-                LEVEL_NAMES[gameLevel(gid) - 1]
-              }</span></span>
-            </button>`
-            )
-            .join("")}
-        </div>
-      </section>`;
 
   const badgesSection = `
     <section class="card">
@@ -361,44 +378,25 @@ function renderDashboard() {
       ${renderBadges()}
     </section>`;
 
-  const challengeSection =
-    motivation === 2 || state.profile === "challenge"
-      ? `<section class="card soon">
-          <h2>🎥 Wyzwanie techniczne</h2>
-          <p>Kamera AI policzy powtórzenia i sprawdzi technikę przysiadu czy pompki. Ta funkcja pojawi się w kolejnej wersji.</p>
-        </section>`
-      : "";
-
   // Kolejność sekcji zależy od tego, co motywuje (pyt. 5).
-  const extras = motivation === 1 ? [badgesSection, progressSection] : [progressSection, badgesSection];
+  const extras =
+    motivation === 1 ? [badgesSection, progressSection, brainSection, gamesSection]
+    : motivation === 2 ? [gamesSection, brainSection, progressSection, badgesSection]
+    : [brainSection, progressSection, gamesSection, badgesSection];
 
   return `
     <header class="topbar">
       <div>
         <div class="muted small">${p.icon} ${esc(p.name)}</div>
-        <div class="title">Poziom ${Math.floor(totalXp / 100) + 1} · ${totalXp} pkt</div>
+        <div class="title">Poziom ${Math.floor(state.points / POINTS_PER_PLAYER_LEVEL) + 1} · ${state.points} pkt</div>
       </div>
-      <button class="btn ghost icon" data-action="settings" aria-label="Ustawienia">⚙️</button>
+      <div class="row">
+        <span class="streak ${s ? "on" : ""}" aria-label="Seria: ${s} dni">🔥 ${s}</span>
+        <button class="btn ghost icon" data-action="settings" aria-label="Ustawienia">⚙️</button>
+      </div>
     </header>
-
-    <section class="card">
-      <div class="row space">
-        <h2>Na dziś</h2>
-        <span class="pill">${doneCount} / ${total}</span>
-      </div>
-      <label class="switch">
-        <input type="checkbox" data-action="weak" ${state.today.weak ? "checked" : ""}>
-        <span>Słabszy dzień — pokaż najłatwiejsze wersje</span>
-      </label>
-      ${doneCount === total && total > 0 ? `<p class="success">Wszystko na dziś zrobione. Świetna robota! 🎉</p>` : ""}
-      <div class="tasks">${state.today.tasks.map(taskCard).join("")}</div>
-      <p class="muted small">Ćwicz w swoim tempie. Jeśli coś boli, przerwij.</p>
-    </section>
-
-    ${gamesSection}
-    ${statsSection}
-    ${extras.join("")}
-    ${challengeSection}`;
+    ${workoutSection}
+    ${extras.join("")}`;
 }
 
 function renderSettings() {
@@ -425,10 +423,6 @@ function renderSettings() {
         <input type="checkbox" data-action="contrast" ${s.contrast ? "checked" : ""}>
         <span>Wysoki kontrast</span>
       </label>
-      <label class="switch">
-        <input type="checkbox" data-action="mind-off" ${s.mindOff ? "checked" : ""}>
-        <span>Wyłącz zadania umysłowe</span>
-      </label>
     </section>
     <section class="card">
       <h2>Profil</h2>
@@ -446,9 +440,12 @@ function renderSettings() {
 
 function renderGameIntro() {
   const g = GAMES[currentGame.gameId];
-  const s = STATS[g.stat];
+  const a = AREAS[g.area];
+  const step = currentGame.workout
+    ? `<p class="pill">Trening dnia · gra ${state.today.games.indexOf(currentGame.gameId) + 1} z ${state.today.games.length}</p>`
+    : "";
   const levelPicker = currentGame.short
-    ? `<p class="note">Słabszy dzień — zagrasz w krótką, łatwą wersję. To też się liczy!</p>`
+    ? `<p class="note">Krótki trening — zagrasz w krótką, łatwą wersję. To też się liczy!</p>`
     : `<h3>Poziom trudności</h3>
        <div class="segmented">
          ${LEVEL_NAMES.map(
@@ -463,9 +460,10 @@ function renderGameIntro() {
       <span></span>
     </header>
     <section class="card center-text">
+      ${step}
       <div class="logo" aria-hidden="true">${g.icon}</div>
       <h1>${esc(g.name)}</h1>
-      <p class="muted">${s.icon} Ćwiczy: ${esc(s.name)}</p>
+      <p class="muted">${a.icon} Ćwiczy: ${esc(a.name)}</p>
       <p class="lead">${esc(g.rules)}</p>
       ${levelPicker}
       <button class="btn primary big" data-action="game-start">Start</button>
@@ -483,34 +481,23 @@ function renderGame() {
     <p class="muted small center-text">Bez pośpiechu — nie ma limitu czasu.</p>`;
 }
 
-function nextStepCard() {
-  const nextBody = bodyLeft()[0];
-  if (nextBody) {
-    const t = taskById(nextBody);
-    return `
-      <div class="next-step body">
-        <p class="task-meta">Teraz coś dla ciała</p>
-        <h3>${esc(t.title)}</h3>
-        <p>${esc(state.today.weak ? t.atomic : t.standard)}</p>
-        <button class="btn primary" data-action="done" data-id="${t.id}">Zrobione</button>
-      </div>`;
-  }
-  const nextMind = mindLeft()[0];
-  if (nextMind) {
-    const t = taskById(nextMind);
-    return `
-      <div class="next-step mind">
-        <p class="task-meta">Teraz coś dla głowy</p>
-        <h3>${esc(t.title)}</h3>
-        ${
-          t.game
-            ? `<button class="btn primary" data-action="play" data-id="${t.id}">▶ Zagraj</button>`
-            : `<p>${esc(state.today.weak ? t.atomic : t.standard)}</p>
-               <button class="btn primary" data-action="done" data-id="${t.id}">Zrobione</button>`
-        }
-      </div>`;
-  }
-  return `<p class="success">Wszystkie zadania na dziś zrobione! 🎉</p>`;
+function renderWorkoutSummary() {
+  const games = state.today.games;
+  return `
+    <section class="card center-text summary">
+      <div class="logo" aria-hidden="true">🏁</div>
+      <h1>Trening dnia ukończony!</h1>
+      <p class="lead">Seria: <strong>🔥 ${streak()} ${streak() === 1 ? "dzień" : "dni"}</strong> · Wynik NeuroMove: <strong>${brainScore()}</strong></p>
+      <ul class="summary-list">
+        ${games
+          .map((gid) => {
+            const g = GAMES[gid];
+            return `<li><span>${g.icon} ${esc(g.name)}</span><span class="muted">${state.rating[gid] ?? "—"}</span></li>`;
+          })
+          .join("")}
+      </ul>
+      <p class="muted">Wróć jutro po nowy zestaw gier.</p>
+    </section>`;
 }
 
 function renderGameResult() {
@@ -518,58 +505,58 @@ function renderGameResult() {
   const g = GAMES[r.gameId];
   const stars = "★".repeat(r.stars) + "☆".repeat(3 - r.stars);
   const praise = ["Dobra robota — każda gra trenuje mózg!", "Bardzo dobrze!", "Znakomicie!"][r.stars - 1];
+  const nextId = r.workout ? workoutLeft()[0] : null;
+  const next = nextId
+    ? `<section class="card next-step mind">
+        <p class="task-meta">Następna gra w treningu</p>
+        <h3>${GAMES[nextId].icon} ${esc(GAMES[nextId].name)}</h3>
+        <button class="btn primary" data-action="workout">▶ Dalej</button>
+      </section>`
+    : r.workout
+    ? renderWorkoutSummary()
+    : "";
   return `
     <section class="card center-text">
       <div class="logo" aria-hidden="true">${g.icon}</div>
       <div class="stars" aria-label="${r.stars} z 3 gwiazdek">${stars}</div>
       <h1>${praise}</h1>
       <p class="lead">${esc(r.summary)}</p>
-      <p class="pill">+${r.gained} pkt · ${STATS[g.stat].icon} ${esc(STATS[g.stat].name)}</p>
-      ${r.statLevel ? `<p class="success">Nowy poziom! ${esc(STATS[g.stat].name)}: poziom ${r.statLevel} ⭐</p>` : ""}
+      <p class="pill">+${r.gained} pkt · wynik gry ${r.score}</p>
+      ${r.record ? `<p class="success">Nowy rekord: ${r.score}! 🏆</p>` : ""}
       ${r.levelNote ? `<p class="muted">${esc(r.levelNote)}</p>` : ""}
     </section>
-    ${r.taskId ? `<section class="card">${nextStepCard()}</section>` : ""}
+    ${next}
     <div class="stack">
-      <button class="btn" data-action="play-free" data-game="${r.gameId}">↻ Zagraj jeszcze raz</button>
-      <button class="btn" data-action="go-dashboard">Wróć do zadań</button>
+      ${r.workout && nextId ? "" : `<button class="btn" data-action="play-free" data-game="${r.gameId}">↻ Zagraj jeszcze raz</button>`}
+      <button class="btn" data-action="go-dashboard">${r.workout && nextId ? "Dokończę później" : "Wróć do pulpitu"}</button>
     </div>`;
 }
 
-// Pętla dnia: po ruchu proponujemy grę dla głowy.
-function renderLoop() {
-  return `
-    <section class="screen center">
-      <div class="logo" aria-hidden="true">💪➡️🧠</div>
-      <h1>Ruch zrobiony!</h1>
-      <p class="lead">Ciało jest rozgrzane — to dobry moment na chwilę dla głowy.</p>
-      <div class="card full">${nextStepCard()}</div>
-      <button class="btn ghost" data-action="go-dashboard">Później</button>
-    </section>`;
-}
-
-function addXp(stat, gained, key = dateKey()) {
-  const levelBefore = Math.floor(state.xp[stat] / XP_PER_STAT_LEVEL);
-  const day = state.history[key] ?? { xp: 0, done: [] };
-  day.xp += gained;
-  state.history[key] = day;
-  state.xp[stat] += gained;
-  const levelAfter = Math.floor(state.xp[stat] / XP_PER_STAT_LEVEL);
-  return levelAfter > levelBefore ? levelAfter + 1 : 0;
-}
-
 function finishGame(result) {
-  const { gameId, taskId, level, short } = currentGame;
-  const g = GAMES[gameId];
+  const { gameId, level, short, workout } = currentGame;
   const key = dateKey();
-  const isTask = taskId && !todayDone().includes(taskId);
-  const full = gameXp(level, short);
-  const gained = isTask ? full : Math.ceil(full / 2);
-  const statLevel = addXp(g.stat, gained, key);
-  const day = state.history[key];
-  if (isTask) day.done.push(taskId);
-  day.games = (day.games ?? 0) + 1;
-  state.gameStats.played++;
-  if (result.stars === 3) state.gameStats.perfect++;
+  const day = dayInfo(key);
+  const inWorkout = workout && !day.workout.includes(gameId);
+  const full = gamePoints(level, short);
+  const gained = inWorkout ? full : Math.ceil(full / 2);
+  const score = playScore(level, result.stars, short);
+
+  day.points += gained;
+  day.plays += 1;
+  if (inWorkout) {
+    day.workout.push(gameId);
+    day.workoutSize = state.today.games.length;
+  }
+  state.history[key] = day;
+  state.points += gained;
+  state.stats.played++;
+  if (result.stars === 3) state.stats.perfect++;
+
+  const old = state.rating[gameId];
+  state.rating[gameId] = old ? Math.round(old * 0.6 + score * 0.4) : score;
+  const record = Boolean(state.best[gameId]) && score > state.best[gameId];
+  if (record) state.stats.records++;
+  state.best[gameId] = Math.max(state.best[gameId] ?? 0, score);
 
   // Automatyczne dopasowanie trudności (krótka wersja nie zmienia poziomu).
   let levelNote = "";
@@ -585,14 +572,14 @@ function finishGame(result) {
     }
   }
   save();
-  lastResult = { ...result, gameId, taskId: isTask ? taskId : null, gained, statLevel, levelNote };
+  lastResult = { ...result, gameId, workout: inWorkout, gained, score, record, levelNote };
   view = "game-result";
   render();
 }
 
-function openGame(gameId, taskId = null) {
-  const short = Boolean(taskId && state.today?.weak);
-  currentGame = { gameId, taskId, short, level: short ? 1 : gameLevel(gameId) };
+function openGame(gameId, workout = false) {
+  const short = Boolean(workout && state.today?.short);
+  currentGame = { gameId, workout, short, level: short ? 1 : gameLevel(gameId) };
   view = "game-intro";
 }
 
@@ -611,7 +598,6 @@ function render() {
     "game-intro": renderGameIntro,
     game: renderGame,
     "game-result": renderGameResult,
-    loop: renderLoop,
   };
   app.innerHTML = views[view]();
   window.scrollTo(0, 0);
@@ -621,64 +607,12 @@ function render() {
   }
 }
 
-// ---------- Komunikaty ----------
-
-let toastTimer;
-function toast(message) {
-  let el = document.getElementById("toast");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "toast";
-    el.setAttribute("role", "status");
-    document.body.appendChild(el);
-  }
-  el.textContent = message;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
-}
-
 // ---------- Akcje ----------
-
-function completeTask(id) {
-  const t = taskById(id);
-  if (todayDone().includes(id)) return;
-  const gained = taskXp(t);
-  const statLevel = addXp(t.stat, gained);
-  state.history[dateKey()].done.push(id);
-  save();
-
-  const statName = STATS[t.stat].name;
-  let msg = `Brawo! +${gained} pkt do: ${statName}.`;
-  if (statLevel) msg = `Nowy poziom! ${statName}: poziom ${statLevel} ⭐`;
-  // Pętla dnia: po ostatnim ćwiczeniu dla ciała od razu proponujemy grę dla głowy.
-  if (t.type === "body" && bodyLeft().length === 0 && mindLeft().length > 0) {
-    view = "loop";
-  } else {
-    view = "dashboard";
-    if (t.type === "body" && mindLeft().length > 0 && !statLevel) msg += " Teraz może coś dla głowy? 🧠";
-  }
-  render();
-  toast(msg);
-}
-
-function swapTask(id) {
-  const t = taskById(id);
-  const rand = seededRandom(`${Date.now()}`);
-  const [replacement] = pickTasks(t.type, 1, rand, [...state.today.tasks, ...todayDone()]);
-  if (!replacement) {
-    toast("Brak innych zadań tego typu na dziś.");
-    return;
-  }
-  state.today.tasks = state.today.tasks.map((tid) => (tid === id ? replacement : tid));
-  save();
-  render();
-}
 
 app.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-action]");
   if (!btn || btn.tagName === "INPUT") return;
-  const { action, value, id } = btn.dataset;
+  const { action, value } = btn.dataset;
 
   switch (action) {
     case "start-quiz":
@@ -693,7 +627,6 @@ app.addEventListener("click", (e) => {
       } else {
         state.answers = { ...quizAnswers };
         state.profile = pickProfile(state.answers);
-        state.settings.mindOff = state.answers.puzzles === 0 ? state.settings.mindOff : false;
         state.today = null;
         save();
         view = "result";
@@ -708,12 +641,16 @@ app.addEventListener("click", (e) => {
     case "settings":
       view = "settings";
       break;
-    case "done":
-      completeTask(id);
-      return;
-    case "play":
-      openGame(taskById(id).game, id);
+    case "workout": {
+      ensureToday();
+      const next = workoutLeft()[0];
+      if (!next) {
+        view = "dashboard";
+        break;
+      }
+      openGame(next, true);
       break;
+    }
     case "play-free":
       openGame(btn.dataset.game);
       break;
@@ -723,9 +660,6 @@ app.addEventListener("click", (e) => {
     case "game-start":
       view = "game";
       break;
-    case "swap":
-      swapTask(id);
-      return;
     case "font":
       state.settings.fontScale = Number(value);
       save();
@@ -744,13 +678,10 @@ app.addEventListener("click", (e) => {
 
 app.addEventListener("change", (e) => {
   const action = e.target.dataset.action;
-  if (action === "weak") {
-    state.today.weak = e.target.checked;
+  if (action === "short") {
+    state.today.short = e.target.checked;
   } else if (action === "contrast") {
     state.settings.contrast = e.target.checked;
-  } else if (action === "mind-off") {
-    state.settings.mindOff = e.target.checked;
-    state.today = null;
   } else {
     return;
   }

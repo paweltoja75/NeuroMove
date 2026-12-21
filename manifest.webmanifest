@@ -1,7 +1,7 @@
 {
   "name": "NeuroMove",
   "short_name": "NeuroMove",
-  "description": "Codzienne mikro-zadania dla ciała i umysłu.",
+  "description": "Codzienny trening umysłu — krótkie gry na pamięć, logikę, skupienie i słowa.",
   "lang": "pl",
   "start_url": "./",
   "display": "standalone",

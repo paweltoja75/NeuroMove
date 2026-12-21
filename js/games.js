@@ -59,15 +59,16 @@ function quizGame(root, { count, makeQuestion, onFinish, label }) {
     root.innerHTML = `
       <p class="game-status">${label} ${index + 1} z ${count}</p>
       <div class="question" aria-live="polite">${q.text}</div>
-      <div class="answers">
+      ${q.prompt ? `<p class="game-prompt">${q.prompt}</p>` : ""}
+      <div class="answers ${q.optionClass ? "words" : ""}">
         ${q.options
           .map((opt) => {
             let cls = "";
             if (answered) {
-              if (opt === q.answer) cls = "right";
-              else if (opt === answered.chosen) cls = "wrong";
+              if (String(opt) === String(q.answer)) cls = "right";
+              else if (String(opt) === answered.chosen) cls = "wrong";
             }
-            return `<button class="btn answer ${cls}" data-g="${opt}" ${answered ? "disabled" : ""}>${opt}</button>`;
+            return `<button class="btn answer ${q.optionClass ?? ""} ${cls}" data-g="${opt}" ${answered ? "disabled" : ""}>${opt}</button>`;
           })
           .join("")}
       </div>
@@ -78,9 +79,9 @@ function quizGame(root, { count, makeQuestion, onFinish, label }) {
 
   const { later, cleanup } = setup(root, (value) => {
     if (answered) return;
-    const correct = Number(value) === q.answer;
+    const correct = value === String(q.answer);
     if (!correct) wrong++;
-    answered = { chosen: Number(value), correct };
+    answered = { chosen: value, correct };
     draw();
     later(() => {
       index++;
@@ -504,4 +505,170 @@ function oddone(root, { level, short, onFinish }) {
   return cleanup;
 }
 
-export const PLAYERS = { pairs, sequence, counting, pattern, oddone };
+// ---------- 6. Kolor czy słowo (Koncentracja) ----------
+// Test Stroopa bez pośpiechu: liczy się kolor liter, nie znaczenie słowa.
+
+const COLORS = [
+  { name: "czerwony", cls: "ink-red" },
+  { name: "niebieski", cls: "ink-blue" },
+  { name: "zielony", cls: "ink-green" },
+  { name: "żółty", cls: "ink-yellow" },
+];
+
+function colorsQuestion(level) {
+  const palette = level === 3 ? COLORS : COLORS.slice(0, 3);
+  const ink = pick(palette);
+  let word;
+  if (level === 1) {
+    word = "★★★★"; // na rozgrzewkę: same gwiazdki, bez mylącego słowa
+  } else {
+    // poziom 2: czasem słowo pasuje do koloru, poziom 3: zawsze myli
+    const congruent = level === 2 && Math.random() < 0.35;
+    word = (congruent ? ink : pick(palette.filter((c) => c !== ink))).name.toUpperCase();
+  }
+  return {
+    prompt: "Jakim kolorem to napisano?",
+    text: `<span class="stroop ${ink.cls}">${word}</span>`,
+    answer: ink.name,
+    options: shuffle(palette.map((c) => c.name)),
+    optionClass: "word",
+  };
+}
+
+function colors(root, { level, short, onFinish }) {
+  return quizGame(root, {
+    count: short ? 3 : 6,
+    label: "Słowo",
+    makeQuestion: () => colorsQuestion(short ? 1 : level),
+    onFinish,
+  });
+}
+
+// ---------- 7. Ułóż słowo (Słowa) ----------
+
+const WORDS = [
+  // poziom 1: krótkie słowa
+  [["KOT", "🐱"], ["DOM", "🏠"], ["LAS", "🌲"], ["SER", "🧀"], ["RYBA", "🐟"], ["ŻABA", "🐸"], ["LODY", "🍦"], ["AUTO", "🚗"], ["KAWA", "☕"], ["PIES", "🐶"]],
+  // poziom 2: 5–6 liter
+  [["ZEGAR", "⏰"], ["KWIAT", "🌸"], ["SŁOŃCE", "☀️"], ["JABŁKO", "🍎"], ["ROWER", "🚲"], ["MLEKO", "🥛"], ["GITARA", "🎸"], ["CHLEB", "🍞"], ["OGIEŃ", "🔥"], ["KLUCZ", "🔑"]],
+  // poziom 3: długie słowa
+  [["TELEFON", "📞"], ["KAPELUSZ", "🎩"], ["TRUSKAWKA", "🍓"], ["SAMOLOT", "✈️"], ["BIEDRONKA", "🐞"], ["CZEKOLADA", "🍫"], ["KALENDARZ", "📅"], ["PARASOL", "☂️"], ["KSIĄŻKA", "📚"], ["MOTYL", "🦋"]],
+];
+
+function scramble(word) {
+  const letters = [...word];
+  for (let tries = 0; tries < 20; tries++) {
+    const mixed = shuffle(letters);
+    if (mixed.join("") !== word) return mixed;
+  }
+  return letters.reverse();
+}
+
+function anagram(root, { level, short, onFinish }) {
+  const rounds = short ? 3 : 4;
+  const lvl = short ? 1 : level;
+  const words = shuffle(WORDS[lvl - 1]).slice(0, rounds);
+  let round = 0;
+  let mistakes = 0;
+  let tries = 0;
+  let letters; // [{ ch, used }]
+  let built; // indeksy liter w kolejności dotknięć
+  let phase; // input | right | reveal | wrong
+  const [word, hint] = [() => words[round][0], () => words[round][1]];
+
+  function newRound() {
+    letters = scramble(word()).map((ch) => ({ ch, used: false }));
+    built = [];
+    tries = 0;
+    phase = "input";
+  }
+
+  function draw() {
+    const target = word();
+    const slots = [...target]
+      .map((ch, i) => {
+        const shown = phase === "reveal" ? ch : built[i] !== undefined ? letters[built[i]].ch : "";
+        const cls = phase === "right" ? "right" : phase === "wrong" ? "wrong" : phase === "reveal" ? "reveal" : "";
+        return `<span class="slot ${cls}">${shown || "&nbsp;"}</span>`;
+      })
+      .join("");
+    const feedback = {
+      input: tries ? "Spróbuj jeszcze raz." : "&nbsp;",
+      right: "Dobrze! 👍",
+      wrong: "To nie to słowo — spróbuj jeszcze raz.",
+      reveal: `To słowo: <strong>${target}</strong>`,
+    }[phase];
+    root.innerHTML = `
+      <p class="game-status">Słowo ${round + 1} z ${rounds}</p>
+      <div class="hint" aria-hidden="true">${hint()}</div>
+      <div class="slots" aria-label="Ułożone litery">${slots}</div>
+      <div class="letters">
+        ${letters
+          .map(
+            (l, i) =>
+              `<button class="btn letter-btn" data-g="${i}" ${l.used || phase !== "input" ? "disabled" : ""}>${l.ch}</button>`
+          )
+          .join("")}
+      </div>
+      <p class="feedback">${feedback}</p>
+      <button class="btn ghost" data-g="undo" ${built.length && phase === "input" ? "" : "disabled"}>⌫ Cofnij literę</button>`;
+  }
+
+  function next() {
+    round++;
+    if (round >= rounds) {
+      onFinish({
+        stars: starsFor(mistakes, 0, rounds),
+        summary: mistakes === 0 ? "Wszystkie słowa ułożone bez pomyłki!" : `Słowa: ${rounds}. Pomyłki: ${mistakes}.`,
+      });
+      return;
+    }
+    newRound();
+    draw();
+  }
+
+  const { later, cleanup } = setup(root, (value) => {
+    if (phase !== "input") return;
+    if (value === "undo") {
+      const last = built.pop();
+      if (last !== undefined) letters[last].used = false;
+      draw();
+      return;
+    }
+    const i = Number(value);
+    if (letters[i].used) return;
+    letters[i].used = true;
+    built.push(i);
+    if (built.length < letters.length) {
+      draw();
+      return;
+    }
+    const guess = built.map((k) => letters[k].ch).join("");
+    if (guess === word()) {
+      phase = "right";
+      draw();
+      later(next, 1000);
+      return;
+    }
+    mistakes++;
+    tries++;
+    phase = tries >= 2 ? "reveal" : "wrong";
+    draw();
+    if (phase === "reveal") {
+      later(next, 2200);
+    } else {
+      later(() => {
+        letters.forEach((l) => (l.used = false));
+        built = [];
+        phase = "input";
+        draw();
+      }, 1500);
+    }
+  });
+
+  newRound();
+  draw();
+  return cleanup;
+}
+
+export const PLAYERS = { pairs, sequence, counting, pattern, oddone, colors, anagram };
