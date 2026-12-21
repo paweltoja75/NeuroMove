@@ -1,63 +1,55 @@
 # NeuroMove
 
-Aplikacja dla każdego wieku (dzieci, młodzież, dorośli, seniorzy), która łączy ruch z treningiem umysłu.
-Codziennie użytkownik dostaje krótkie, "atomowe" mikro‑zadania: ćwiczenia mięśni, ścięgien i stawów
-oraz gry logiczne i pamięciowe, które pomagają utrzymać sprawność fizyczną i jasność umysłu.
+Gra do treningu umysłu dla każdego wieku (dzieci, młodzież, dorośli, seniorzy).
+Codziennie kilka krótkich gier na pamięć, logikę, skupienie i słowa, bez limitu czasu i bez presji.
 
-## Główne założenia
+> Od grudnia 2026 NeuroMove jest grą tylko dla umysłu. Ćwiczenia dla ciała (pierwotny pomysł
+> „ruch + umysł”) wrócą może później jako osobny moduł; ich treści są w historii repozytorium.
 
-- **Mikro‑zadania** – od 30 sekund do kilku minut, do zrobienia wszędzie.
-- **Statystyki w stylu RPG**
-  - Ciało: Siła, Wytrzymałość, Mobilność
-  - Umysł: Logika, Pamięć, Koncentracja
-- **Quiz onboardingowy** – 5 pytań, które przypisują jeden z 3 profili startowych.
-- **Gry stymulujące** – krótkie gry logiczne, pamięciowe i na refleks.
-- **Kamera AI (później, opcjonalnie)** – sprawdzanie poprawności ćwiczeń.
+## Co dają duże aplikacje (Lumosity, Peak, Elevate, CogniFit, Memorado) i co z tego mamy
 
-## Plan
+| Mocna strona dużych aplikacji | W NeuroMove |
+| --- | --- |
+| Gotowy „trening dnia” dobrany do gracza | ✅ 2 / 3 / 5 gier dziennie, jeden przycisk „Zacznij trening” |
+| Mapa obszarów mózgu z wynikiem | ✅ Pamięć, Logika, Koncentracja, Słowa + „Wynik NeuroMove” (do 900) |
+| Trudność dopasowana do gracza | ✅ 3 poziomy, zmieniają się same po każdej grze |
+| Seria dni, odznaki, rekordy | ✅ seria 🔥, 9 odznak, rekord każdej gry |
+| Dziesiątki gier | ⏳ na razie 7 gier — kolejne do dodania |
+| Gry na szybkość z limitem czasu | ❌ celowo nie — limit czasu stresuje seniorów |
+| Porównanie z rówieśnikami, przypomnienia | ⏳ później |
 
-1. Treści: biblioteka mikro‑zadań (ruch + umysł) z poziomami trudności.
-2. Prototyp webowy: quiz onboardingowy + panel ze statystykami.
-3. Gry dla umysłu i dzienna pętla zadań (punkty, serie, poziomy).
-4. Później: kamera AI do weryfikacji ćwiczeń.
+Przewaga NeuroMove: za darmo, bez reklam i konta, działa offline, duże przyciski i wysoki kontrast.
 
-Szczegóły koncepcji: dokument „NeuroMove — Koncepcja aplikacji i quiz onboardingowy”.
+## Gry
 
-## Prototyp webowy (krok 2)
-
-Statyczna strona (HTML + CSS + JavaScript, bez instalacji i budowania), działa w przeglądarce telefonu z Androidem.
-
-- Quiz onboardingowy: 5 pytań, jedno na ekran, duże przyciski.
-- 3 profile startowe: „Zero oporu”, „Równowaga”, „Tryb wyzwań”.
-- Pulpit: zadania na dziś z przyciskiem „Zrobione”, przełącznik „Słabszy dzień” (wersje atomowe),
-  przycisk „Inne” do wymiany zadania, paski statystyk RPG, ostatnie 7 dni i odznaki.
-- Ustawienia: wielkość tekstu (A / A+ / A++), wysoki kontrast, wyłączenie zadań umysłowych.
-- Postępy zapisywane są tylko na urządzeniu (localStorage).
-
-Uruchomienie lokalne: `python3 -m http.server` w katalogu repo i otwarcie `http://localhost:8000`.
-Publikacja: GitHub Pages (Settings → Pages → gałąź `main`, katalog `/`).
-
-## Gry dla umysłu i pętla dnia (krok 3)
-
-Zadania umysłowe to teraz prawdziwe mini-gry (bez limitu czasu, duże pola, pomyłka niczego nie kasuje):
-
-| Gra | Statystyka | Na czym polega |
+| Gra | Obszar | Na czym polega |
 | --- | --- | --- |
 | Pary obrazków | Pamięć | odkrywanie kart i szukanie par (3 / 6 / 8 par) |
-| Powtórz kolejność | Pamięć | zapamiętanie kolejności podświetlonych pól (kształt + kolor) |
+| Powtórz kolejność | Pamięć | zapamiętanie kolejności podświetlonych pól |
 | Liczenie w pamięci | Logika | dodawanie i odejmowanie, na trudnym też mnożenie |
 | Dokończ ciąg | Logika | odgadnięcie reguły w ciągu liczb |
 | Znajdź inny | Koncentracja | jeden inny znak na planszy 3×3 / 4×4 / 5×5 |
+| Kolor czy słowo | Koncentracja | test Stroopa: wskaż kolor liter, nie znaczenie słowa |
+| Ułóż słowo | Słowa | ułożenie słowa z pomieszanych liter, obrazek podpowiada |
 
-- 3 poziomy trudności: wybór ręczny przed grą, a po grze poziom dopasowuje się sam
-  (3 gwiazdki → trudniej, 1 gwiazdka → łatwiej). Startowy poziom zależy od pytania 4 z quizu.
-- „Słabszy dzień” uruchamia krótką, łatwą wersję gry.
-- Gra z listy zadań daje pełne punkty i odhacza zadanie; dodatkowe gry (sekcja „Gry dla umysłu”) dają połowę.
-- Pętla dnia: po ostatnim ćwiczeniu dla ciała aplikacja proponuje grę dla głowy, a po grze — kolejne ćwiczenie.
-- Nowe odznaki: „5 rozegranych gier”, „Gra na 3 gwiazdki”.
+## Jak działa gra
 
-Pliki: `index.html`, `css/style.css`, `js/data.js` (quiz, profile, zadania, opisy gier),
-`js/games.js` (mechanika mini-gier), `js/app.js` (logika i widoki).
+- **Quiz na start** (5 pytań): wiek, czas dziennie, stosunek do łamigłówek, obszar do ćwiczenia,
+  motywacja. Daje jeden z profili: „Spokojny start” (2 krótkie gry), „Codzienna rozgrzewka” (3 gry),
+  „Tryb wyzwań” (5 gier). Seniorzy i osoby, które nie lubią łamigłówek, zaczynają od poziomu łatwego.
+- **Trening dnia**: gry z różnych obszarów; wybrany w quizie obszar jest zawsze w zestawie,
+  a najsłabszy obszar ma pierwszeństwo. Po każdej grze przycisk „Dalej”, na końcu podsumowanie.
+- **Krótki trening**: przełącznik, który daje krótkie, łatwe wersje gier na słabszy dzień.
+- **Wynik gry**: 100–900 (poziom i gwiazdki). Wynik obszaru to średnia jego gier, „Wynik NeuroMove”
+  to średnia obszarów.
+- **Punkty i poziom gracza**: gra w treningu daje pełne punkty, dodatkowa gra — połowę.
+- Ustawienia: wielkość tekstu (A / A+ / A++), wysoki kontrast. Postępy zapisane tylko w telefonie.
+
+Pliki: `index.html`, `css/style.css`, `js/data.js` (obszary, quiz, profile, opisy gier),
+`js/games.js` (mechanika gier), `js/app.js` (logika i widoki).
+
+Uruchomienie lokalne: `python3 -m http.server` w katalogu repo i otwarcie `http://localhost:8000`.
+Wersja w przeglądarce: https://paweltoja75.github.io/neuromove/
 
 ## Aplikacja na Androida (APK)
 

@@ -1,42 +1,29 @@
-// NeuroMove — treści prototypu: quiz, profile, statystyki i biblioteka mikro-zadań.
+// NeuroMove — treści gry: obszary umysłu, quiz, profile i opisy mini-gier.
+// Mechanika gier jest w js/games.js, logika i widoki w js/app.js.
 
-export const STATS = {
-  sila: { name: "Siła", group: "body", icon: "💪" },
-  wytrzymalosc: { name: "Wytrzymałość", group: "body", icon: "🫀" },
-  mobilnosc: { name: "Mobilność", group: "body", icon: "🤸" },
-  logika: { name: "Logika", group: "mind", icon: "🧩" },
-  pamiec: { name: "Pamięć", group: "mind", icon: "🧠" },
-  koncentracja: { name: "Koncentracja", group: "mind", icon: "🎯" },
+// Obszary, które ćwiczą gry (jak „mapa mózgu” w Peak czy Elevate).
+export const AREAS = {
+  pamiec: { name: "Pamięć", icon: "🧠" },
+  logika: { name: "Logika", icon: "🧩" },
+  koncentracja: { name: "Koncentracja", icon: "🎯" },
+  jezyk: { name: "Słowa", icon: "🔤" },
 };
 
-// Odpowiedzi mają wartość 0 (A), 1 (B), 2 (C).
+// Odpowiedzi mają wartość 0 (A), 1 (B), 2 (C), 3 (D).
 export const QUIZ = [
   {
-    id: "day",
-    question: "Jak wygląda Twój typowy dzień i poziom zmęczenia?",
-    options: [
-      "Praca siedząca, głowa zmęczona",
-      "Praca fizyczna lub zmianowa, ciało zmęczone",
-      "Zmienny rytm dnia",
-    ],
+    id: "age",
+    question: "Ile masz lat?",
+    options: ["Do 17 lat", "18–64 lata", "65 lat lub więcej"],
   },
   {
     id: "time",
-    question: "Ile realnie czasu możesz poświęcić w najgorszy dzień?",
-    options: ["1–2 minuty", "5–10 minut", "15 minut"],
-  },
-  {
-    id: "training",
-    question: "Jaki jest Twój stosunek do ćwiczeń fizycznych?",
-    options: [
-      "Nie znoszę, trzeba mnie popychać",
-      "Zdarza się, brakuje mi regularności",
-      "Ćwiczę regularnie",
-    ],
+    question: "Ile czasu dziennie chcesz grać?",
+    options: ["Kilka minut — 2 krótkie gry", "Około 5 minut — 3 gry", "10 minut lub więcej — 5 gier"],
   },
   {
     id: "puzzles",
-    question: "Czy lubisz gry logiczne, zagadki i zadania na pamięć?",
+    question: "Czy lubisz łamigłówki, zagadki i zadania na pamięć?",
     options: [
       "Nie przepadam, wolę coś bardzo prostego",
       "Czasami, na krótko",
@@ -44,204 +31,96 @@ export const QUIZ = [
     ],
   },
   {
+    id: "focus",
+    question: "Co chcesz ćwiczyć najbardziej?",
+    options: ["Pamięć", "Logikę i liczenie", "Skupienie i uwagę", "Słowa i język"],
+  },
+  {
     id: "motivation",
     question: "Co najbardziej Cię motywuje?",
-    options: [
-      "Widoczny postęp na wykresach",
-      "Krótkie serie i odznaki",
-      "Uczciwe sprawdzenie (kamera AI w wyzwaniach)",
-    ],
+    options: ["Widoczny postęp i wynik", "Seria dni i odznaki", "Pobijanie własnych rekordów"],
   },
 ];
 
+// Pytanie 4 wskazuje obszar, który dostaje miejsce w każdym treningu dnia.
+export const FOCUS_AREAS = ["pamiec", "logika", "koncentracja", "jezyk"];
+
 export const PROFILES = {
-  zero: {
-    name: "Zero oporu",
+  light: {
+    name: "Spokojny start",
     icon: "🌱",
-    summary:
-      "Zaczynamy od rzeczy absurdalnie łatwych. Jeden przysiad też się liczy — najważniejsze, żeby się pojawić.",
-    bodyTasks: 2,
-    mindTasks: 1,
-    level: "atomic",
+    summary: "Dwie krótkie gry dziennie, zaczynamy od łatwych wersji. Najważniejsze, żeby wracać.",
+    games: 2,
+    short: true,
   },
-  balance: {
-    name: "Równowaga",
-    icon: "⚖️",
-    summary:
-      "Krótkie serie ruchu przeplatane zadaniami dla głowy. Codziennie trochę, bez presji.",
-    bodyTasks: 2,
-    mindTasks: 2,
-    level: "standard",
+  daily: {
+    name: "Codzienna rozgrzewka",
+    icon: "☀️",
+    summary: "Trzy gry dziennie z różnych obszarów. Około pięciu minut dla głowy, bez presji.",
+    games: 3,
+    short: false,
   },
   challenge: {
     name: "Tryb wyzwań",
     icon: "🔥",
-    summary:
-      "Trudniejsze zadania dzienne i pełny pulpit statystyk. Rywalizujesz ze sobą.",
-    bodyTasks: 3,
-    mindTasks: 2,
-    level: "standard",
+    summary: "Pięć gier dziennie i trudniejsze poziomy. Rywalizujesz z samym sobą.",
+    games: 5,
+    short: false,
   },
 };
 
-// Profil wynika głównie z czasu (pyt. 2) i stosunku do ćwiczeń (pyt. 3).
 export function pickProfile(answers) {
-  const score = answers.time + answers.training + (answers.motivation === 2 ? 1 : 0);
-  if (score <= 1) return "zero";
-  if (score <= 3) return "balance";
-  return "challenge";
+  return ["light", "daily", "challenge"][answers.time] ?? "daily";
 }
 
-// Mini-gry dla umysłu. Mechanika gier jest w js/games.js.
-// atomic = krótka wersja na słabszy dzień, standard = zwykła wersja.
+// Poziom startowy gier: seniorzy i osoby, które nie lubią łamigłówek, zaczynają od łatwego.
+export function startLevel(answers) {
+  if (!answers || answers.age === 2 || answers.puzzles === 0) return 1;
+  return answers.puzzles === 2 ? 2 : 1;
+}
+
+// short = krótka, łatwa wersja gry (przełącznik „Krótki trening”).
 export const GAMES = {
   pairs: {
     name: "Pary obrazków",
     icon: "🃏",
-    stat: "pamiec",
+    area: "pamiec",
     rules: "Odkrywaj po dwie karty. Zapamiętuj, gdzie co leży, i znajdź wszystkie pary.",
-    atomic: "Krótka gra: znajdź 3 pary kart",
-    standard: "Odkrywaj karty i znajdź wszystkie pary",
   },
   sequence: {
     name: "Powtórz kolejność",
     icon: "🔷",
-    stat: "pamiec",
+    area: "pamiec",
     rules: "Patrz, które pola się podświetlają. Potem dotknij ich w tej samej kolejności.",
-    atomic: "Krótka gra: 2 rundy zapamiętywania kolejności",
-    standard: "Zapamiętaj kolejność podświetlonych pól — 3 rundy",
   },
   counting: {
     name: "Liczenie w pamięci",
     icon: "➕",
-    stat: "logika",
+    area: "logika",
     rules: "Policz w pamięci i dotknij dobrego wyniku. Nie ma limitu czasu.",
-    atomic: "Krótka gra: 3 proste działania",
-    standard: "5 działań do policzenia w pamięci",
   },
   pattern: {
     name: "Dokończ ciąg",
     icon: "🔢",
-    stat: "logika",
+    area: "logika",
     rules: "Znajdź regułę w ciągu liczb i wybierz liczbę, która pasuje na końcu.",
-    atomic: "Krótka gra: 3 ciągi liczb",
-    standard: "Odgadnij regułę w 4 ciągach liczb",
   },
   oddone: {
     name: "Znajdź inny",
     icon: "🔍",
-    stat: "koncentracja",
+    area: "koncentracja",
     rules: "Wszystkie znaki są takie same oprócz jednego. Znajdź go i dotknij.",
-    atomic: "Krótka gra: 3 plansze",
-    standard: "Znajdź jeden inny znak na 5 planszach",
+  },
+  colors: {
+    name: "Kolor czy słowo",
+    icon: "🎨",
+    area: "koncentracja",
+    rules: "Patrz na kolor liter, nie na to, co jest napisane. Dotknij nazwy koloru, którym napisano słowo.",
+  },
+  anagram: {
+    name: "Ułóż słowo",
+    icon: "🔤",
+    area: "jezyk",
+    rules: "Litery się pomieszały. Dotykaj ich po kolei, żeby ułożyć słowo. Obrazek podpowiada, co to jest.",
   },
 };
-
-// Każde zadanie ma wersję „atomową” (słabszy dzień) i standardową.
-// focus: dla kogo zadanie pasuje najlepiej wg pyt. 1 (0 siedząca, 1 fizyczna, 2 zmienny).
-export const TASKS = [
-  // --- Ciało ---
-  {
-    id: "squat",
-    type: "body",
-    stat: "sila",
-    title: "Przysiady",
-    atomic: "1 przysiad (możesz trzymać się krzesła)",
-    standard: "10 spokojnych przysiadów",
-    focus: [0, 2],
-    xp: 10,
-  },
-  {
-    id: "wallpush",
-    type: "body",
-    stat: "sila",
-    title: "Pompki przy ścianie",
-    atomic: "1 pompka o ścianę",
-    standard: "10 pompek o ścianę lub blat",
-    focus: [0, 2],
-    xp: 10,
-  },
-  {
-    id: "march",
-    type: "body",
-    stat: "wytrzymalosc",
-    title: "Marsz w miejscu",
-    atomic: "30 sekund marszu w miejscu",
-    standard: "3 minuty marszu, wysoko unoś kolana",
-    focus: [0, 2],
-    xp: 10,
-  },
-  {
-    id: "walk",
-    type: "body",
-    stat: "wytrzymalosc",
-    title: "Wyjście z domu",
-    atomic: "Załóż buty i wyjdź na 3 minuty",
-    standard: "10 minut spaceru",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
-  {
-    id: "neck",
-    type: "body",
-    stat: "mobilnosc",
-    title: "Kark i barki",
-    atomic: "5 powolnych krążeń barkami",
-    standard: "Krążenia barków i skłony głowy — 2 minuty",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
-  {
-    id: "ankles",
-    type: "body",
-    stat: "mobilnosc",
-    title: "Stawy na siedząco",
-    atomic: "10 krążeń stopami na krześle",
-    standard: "Krążenia stóp, nadgarstków i kolan — 3 minuty",
-    focus: [1, 2],
-    xp: 10,
-  },
-  {
-    id: "stretch",
-    type: "body",
-    stat: "mobilnosc",
-    title: "Rozciąganie pleców",
-    atomic: "Jedno głębokie przeciągnięcie z rękami w górze",
-    standard: "Skłony i skręty tułowia — 3 minuty",
-    focus: [1, 2],
-    xp: 10,
-  },
-  {
-    id: "balance",
-    type: "body",
-    stat: "sila",
-    title: "Równowaga",
-    atomic: "Stań na jednej nodze 10 sekund (przy krześle)",
-    standard: "30 sekund na każdej nodze",
-    focus: [1, 2],
-    xp: 10,
-  },
-  // --- Umysł ---
-  // Zadania z polem "game" otwierają mini-grę (js/games.js), pozostałe są opisowe.
-  ...Object.entries(GAMES).map(([game, g]) => ({
-    id: `g-${game}`,
-    type: "mind",
-    stat: g.stat,
-    game,
-    title: g.name,
-    atomic: g.atomic,
-    standard: g.standard,
-    focus: [0, 1, 2],
-    xp: 10,
-  })),
-  {
-    id: "breath",
-    type: "mind",
-    stat: "koncentracja",
-    title: "Skupiony oddech",
-    atomic: "3 spokojne, głębokie oddechy",
-    standard: "Licz oddechy do 10 i od nowa — 2 minuty",
-    focus: [0, 1, 2],
-    xp: 10,
-  },
-];
