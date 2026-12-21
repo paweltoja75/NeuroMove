@@ -1,4 +1,7 @@
-import { AREAS, QUIZ, PROFILES, GAMES, FOCUS_AREAS, pickProfile, startLevel } from "./data.js";
+import {
+  SECTIONS, AGE_NORMS, AGE_GROUP_NAMES, QUIZ, PROFILES, GAMES, FOCUS_SECTIONS, START_TEST, RETEST_DAYS,
+  pickProfile, startLevel,
+} from "./data.js";
 import { PLAYERS, LEVEL_NAMES } from "./games.js";
 
 // v2: gra tylko dla umysłu. Postępy z wersji „ciało + umysł” (v1) nie są przenoszone.
@@ -23,6 +26,9 @@ function defaultState() {
     gameLevel: {}, // poziom trudności każdej gry: 1–3
     rating: {}, // wynik każdej gry (100–900), średnia ważona ostatnich rozgrywek
     best: {}, // rekord każdej gry
+    param: {}, // płynna trudność gier, które ją mają (np. czas pokazu w Błysku, ms)
+    lastPlayed: {}, // "RRRR-MM-DD" ostatniej gry w każdą grę
+    test: null, // test startowy / przegląd: { date, games: [gameId], done: [gameId], finished: bool }
     stats: { played: 0, perfect: 0, records: 0 },
     today: null, // { date, games: [gameId], short: bool }
   };
@@ -49,7 +55,7 @@ let state = loadState();
 let quizStep = 0;
 let quizAnswers = {};
 let view = state.profile ? "dashboard" : "welcome";
-let currentGame = null; // { gameId, level, short, workout }
+let currentGame = null; // { gameId, level, short, mode: "workout" | "test" | "free" }
 let lastResult = null;
 let gameCleanup = null;
 
@@ -93,10 +99,18 @@ function esc(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-const focusArea = () => FOCUS_AREAS[state.answers?.focus] ?? "pamiec";
+const focusSection = () => FOCUS_SECTIONS[state.answers?.focus] ?? "pamiec";
+const ageGroup = () => state.answers?.age ?? 1;
+const norm = (sec) => AGE_NORMS[ageGroup()][sec];
 
 function gameLevel(gameId) {
   return state.gameLevel[gameId] ?? startLevel(state.answers);
+}
+
+// Gry z płynną trudnością pokazują swój parametr zamiast poziomu.
+function levelLabel(gameId) {
+  if (gameId === "flash") return state.param.flash ? `pokaz ${state.param.flash} ms` : "nowa gra";
+  return LEVEL_NAMES[gameLevel(gameId) - 1];
 }
 
 function gamePoints(level, short) {
@@ -107,41 +121,106 @@ function playScore(level, stars, short) {
   return short ? stars * 100 : ((level - 1) * 3 + stars) * 100;
 }
 
-// Wynik obszaru = średnia wyników gier z tego obszaru (tylko gier już rozegranych).
-function areaScore(area) {
+// Wynik sekcji = średnia wyników gier z tej sekcji (tylko gier już rozegranych).
+function sectionScore(sec) {
   const scores = Object.keys(GAMES)
-    .filter((g) => GAMES[g].area === area && state.rating[g])
+    .filter((g) => GAMES[g].section === sec && state.rating[g])
     .map((g) => state.rating[g]);
   return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
 }
 
 function brainScore() {
-  const scores = Object.keys(AREAS).map(areaScore).filter(Boolean);
+  const scores = Object.keys(SECTIONS).map(sectionScore).filter(Boolean);
   return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
 }
 
-// Trening dnia: różne obszary, obszar z pyt. 4 zawsze w środku, najsłabszy obszar ma pierwszeństwo.
-function pickWorkout(count, rand) {
-  const focus = focusArea();
-  const areas = Object.keys(AREAS).sort((a, b) => {
-    if (a === focus) return -1;
-    if (b === focus) return 1;
-    return areaScore(a) - areaScore(b) || rand() - 0.5;
-  });
-  const byArea = Object.fromEntries(areas.map((a) => [a, shuffle(Object.keys(GAMES).filter((g) => GAMES[g].area === a), rand)]));
-  const picked = [];
-  while (picked.length < count) {
-    let added = false;
-    for (const a of areas) {
-      const next = byArea[a].shift();
-      if (next && picked.length < count) {
-        picked.push(next);
-        added = true;
-      }
-    }
-    if (!added) break;
+// Wynik względem średniej dla wieku (dodatni = lepiej niż przeciętnie w tej grupie wiekowej).
+// Sekcja bez gry liczy się jako „na poziomie średniej”, żeby nie zawyżać ani nie zaniżać profilu.
+function relScore(sec) {
+  const s = sectionScore(sec);
+  return s ? s - norm(sec) : 0;
+}
+
+// Sekcje od najsłabszej do najmocniejszej (tylko te, w które już grano).
+function rankedSections() {
+  return Object.keys(SECTIONS)
+    .filter((sec) => sectionScore(sec))
+    .sort((a, b) => relScore(a) - relScore(b));
+}
+
+function daysBetween(fromKey, toKey = dateKey()) {
+  return Math.round((new Date(toKey) - new Date(fromKey)) / 86400000);
+}
+
+function sectionIdleDays(sec) {
+  const dates = Object.keys(GAMES)
+    .filter((g) => GAMES[g].section === sec && state.lastPlayed[g])
+    .map((g) => state.lastPlayed[g])
+    .sort();
+  return dates.length ? daysBetween(dates[dates.length - 1]) : 7;
+}
+
+// Waga sekcji przy doborze gier (wzór z raportu):
+// W = 1 + 1,5 · max(0, (średnia − wynik) / 100) + 0,2 · min(dni bez gry, 7) + premia 0,5 za cel z quizu.
+function sectionWeight(sec) {
+  const secs = Object.keys(SECTIONS);
+  const mean = secs.map(relScore).reduce((a, b) => a + b, 0) / secs.length;
+  const gap = Math.max(0, (mean - relScore(sec)) / 100);
+  return 1 + 1.5 * gap + 0.2 * Math.min(sectionIdleDays(sec), 7) + (sec === focusSection() ? 0.5 : 0);
+}
+
+function weightedPick(items, weight, rand) {
+  const total = items.reduce((a, it) => a + weight(it), 0);
+  let r = rand() * total;
+  for (const it of items) {
+    r -= weight(it);
+    if (r <= 0) return it;
   }
-  return shuffle(picked, rand);
+  return items[items.length - 1];
+}
+
+// Trening dnia:
+// - ok. 60% gier z 2 najsłabszych sekcji, reszta losowana wagami (rotacja), najmocniejsza sekcja rzadko;
+// - sekcja, w którą nie grano od 7 dni, wchodzi zawsze;
+// - najwyżej 2 gry z jednej sekcji; kolejność: rozgrzewka z mocnej sekcji, potem słabsze.
+function pickWorkout(count, rand) {
+  const secs = Object.keys(SECTIONS);
+  const ranked = [...secs].sort((a, b) => relScore(a) - relScore(b) || sectionWeight(b) - sectionWeight(a));
+  const strongest = ranked[ranked.length - 1];
+  const chosen = [];
+  const gamesIn = (sec) => Object.keys(GAMES).filter((g) => GAMES[g].section === sec).length;
+  const add = (sec) => {
+    const n = chosen.filter((c) => c === sec).length;
+    if (n < 2 && n < gamesIn(sec)) chosen.push(sec);
+  };
+
+  const weakSlots = Math.round(count * 0.6);
+  const weak = ranked.slice(0, 2);
+  for (let i = 0; i < 4 && chosen.length < weakSlots; i++) add(weak[i % 2]);
+  const forgotten = secs
+    .filter((sec) => sectionIdleDays(sec) >= 7 && !chosen.includes(sec))
+    .sort((a, b) => sectionWeight(b) - sectionWeight(a));
+  for (const sec of forgotten) if (chosen.length < count) add(sec);
+  while (chosen.length < count) {
+    const pool = secs.filter((sec) => !chosen.includes(sec) && (sec !== strongest || count >= 5));
+    if (!pool.length) break;
+    add(weightedPick(pool, sectionWeight, rand));
+  }
+
+  // Gra z sekcji: najpierw ta, w którą najdawniej grano.
+  const used = new Set();
+  const games = chosen.map((sec) => {
+    const options = shuffle(Object.keys(GAMES).filter((g) => GAMES[g].section === sec && !used.has(g)), rand)
+      .sort((a, b) => (state.lastPlayed[a] ?? "").localeCompare(state.lastPlayed[b] ?? ""));
+    const g = options[0] ?? Object.keys(GAMES).find((x) => GAMES[x].section === sec);
+    used.add(g);
+    return g;
+  });
+  // Kolejność: najmocniejsza sekcja na rozgrzewkę, potem od najsłabszej.
+  const order = (g) => ranked.indexOf(GAMES[g].section);
+  const sorted = [...new Set(games)].sort((a, b) => order(a) - order(b));
+  if (sorted.length > 2) sorted.unshift(sorted.pop());
+  return sorted;
 }
 
 function ensureToday() {
@@ -172,7 +251,7 @@ const workoutsCompleted = () =>
   Object.entries(state.history).filter(([, d]) => (d.workout?.length ?? 0) >= (d.workoutSize ?? 99)).length;
 
 function badges() {
-  const best = Math.max(0, ...Object.keys(AREAS).map(areaScore));
+  const best = Math.max(0, ...Object.keys(SECTIONS).map(sectionScore));
   const s = streak();
   return [
     { icon: "👣", name: "Pierwsza gra", got: state.stats.played >= 1 },
@@ -182,8 +261,9 @@ function badges() {
     { icon: "🎮", name: "25 rozegranych gier", got: state.stats.played >= 25 },
     { icon: "🌟", name: "Gra na 3 gwiazdki", got: state.stats.perfect >= 1 },
     { icon: "🏆", name: "Pobity rekord", got: state.stats.records >= 1 },
-    { icon: "🧭", name: "Wszystkie obszary", got: Object.keys(AREAS).every((a) => areaScore(a) > 0) },
-    { icon: "💎", name: "Wynik 600 w obszarze", got: best >= 600 },
+    { icon: "🧭", name: "Wszystkie sekcje", got: Object.keys(SECTIONS).every((a) => sectionScore(a) > 0) },
+    { icon: "🧪", name: "Test startowy", got: Boolean(state.test?.finished) },
+    { icon: "💎", name: "Wynik 600 w sekcji", got: best >= 600 },
   ];
 }
 
@@ -199,7 +279,7 @@ function renderWelcome() {
     <section class="screen center">
       <div class="logo" aria-hidden="true">🧠</div>
       <h1>NeuroMove</h1>
-      <p class="lead">Codzienny trening dla głowy: pamięć, logika, skupienie i słowa. Kilka minut dziennie, bez presji i bez limitu czasu.</p>
+      <p class="lead">Codzienny trening dla głowy w 8 sekcjach: pamięć, uwaga, szybkość, logika, słowa, wyobraźnia i więcej. Kilka minut dziennie, bez presji.</p>
       <p>Odpowiedz na 5 krótkich pytań, a dobierzemy gry na start.</p>
       <button class="btn primary big" data-action="start-quiz">Zaczynamy</button>
     </section>`;
@@ -233,47 +313,135 @@ function renderQuiz() {
 
 function renderResult() {
   const p = PROFILES[state.profile];
-  const area = AREAS[focusArea()];
+  const sec = SECTIONS[focusSection()];
   return `
     <section class="screen center">
       <p class="muted">Twój profil startowy</p>
       <div class="logo" aria-hidden="true">${p.icon}</div>
       <h1>${esc(p.name)}</h1>
       <p class="lead">${esc(p.summary)}</p>
-      <p>W każdym treningu będzie gra na: <strong>${area.icon} ${esc(area.name)}</strong>.</p>
-      <p class="muted">Profil możesz zmienić w każdej chwili w ustawieniach.</p>
-      <button class="btn primary big" data-action="go-dashboard">Pokaż trening dnia</button>
+      <p>Twój cel: <strong>${sec.icon} ${esc(sec.name)}</strong>.</p>
+      <div class="note">
+        <p><strong>Teraz test startowy: 8 krótkich gier, ok. 8 minut.</strong></p>
+        <p>Sprawdzimy każdą z 8 sekcji umysłu i porównamy wynik ze średnią dla wieku ${esc(AGE_GROUP_NAMES[ageGroup()])}. Potem trening będzie częściej ćwiczył to, co idzie Ci słabiej.</p>
+      </div>
+      <button class="btn primary big" data-action="start-test">Zacznij test startowy</button>
+      <button class="btn" data-action="go-dashboard">Pomiń, zrobię go później</button>
     </section>`;
 }
 
 // ---------- Widoki: pulpit ----------
 
-function areaCard(key) {
-  const a = AREAS[key];
-  const score = areaScore(key);
+// Profil radarowy: 8 osi, wielokąt gracza i przerywana linia średniej dla wieku.
+function radarSvg() {
+  const secs = Object.keys(SECTIONS);
+  const R = 120;
+  const c = 160;
+  const pt = (i, v) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / secs.length;
+    const r = (Math.max(0, Math.min(MAX_SCORE, v)) / MAX_SCORE) * R;
+    return [c + r * Math.cos(a), c + r * Math.sin(a)];
+  };
+  const poly = (vals) => vals.map((v, i) => pt(i, v).map((n) => n.toFixed(1)).join(",")).join(" ");
+  const rings = [300, 600, 900].map((v) => `<polygon class="radar-ring" points="${poly(secs.map(() => v))}"/>`).join("");
+  const axes = secs.map((_, i) => `<line class="radar-axis" x1="${c}" y1="${c}" x2="${pt(i, MAX_SCORE)[0]}" y2="${pt(i, MAX_SCORE)[1]}"/>`).join("");
+  const scores = secs.map(sectionScore);
+  const played = scores.filter(Boolean).length;
+  const mine = played >= 3 ? `<polygon class="radar-me" points="${poly(scores.map((v, i) => v || norm(secs[i])))}"/>` : "";
+  const dots = secs
+    .map((sec, i) => (scores[i] ? `<circle cx="${pt(i, scores[i])[0]}" cy="${pt(i, scores[i])[1]}" r="6" fill="${SECTIONS[sec].color}"/>` : ""))
+    .join("");
+  const labels = secs
+    .map((sec, i) => {
+      const [x, y] = pt(i, MAX_SCORE * 1.2);
+      return `<text x="${x}" y="${y}" class="radar-label">${SECTIONS[sec].icon}</text>`;
+    })
+    .join("");
+  return `<svg class="radar" viewBox="0 0 320 320" role="img" aria-label="Profil umysłu: wyniki 8 sekcji na tle średniej dla wieku">
+    ${rings}${axes}
+    <polygon class="radar-norm" points="${poly(secs.map(norm))}"/>
+    ${mine}${dots}${labels}
+  </svg>`;
+}
+
+function sectionRow(sec, tag) {
+  const a = SECTIONS[sec];
+  const score = sectionScore(sec);
+  const n = norm(sec);
   return `
-    <div class="stat">
+    <div class="stat" style="--sec:${a.color}">
       <div class="stat-head">
-        <span>${a.icon} ${esc(a.name)}</span>
+        <span>${a.icon} ${esc(a.name)}${tag ? ` <span class="tag ${tag.cls}">${tag.text}</span>` : ""}</span>
         <span class="stat-level">${score ? score : "—"}</span>
       </div>
-      <div class="bar mind" role="progressbar" aria-label="${esc(a.name)}" aria-valuemin="0" aria-valuemax="${MAX_SCORE}" aria-valuenow="${score}">
+      <div class="bar sec" role="progressbar" aria-label="${esc(a.name)}" aria-valuemin="0" aria-valuemax="${MAX_SCORE}" aria-valuenow="${score}">
         <div style="width:${(score / MAX_SCORE) * 100}%"></div>
+        <span class="norm-mark" style="left:${(n / MAX_SCORE) * 100}%" title="Średnia dla wieku: ${n}"></span>
       </div>
     </div>`;
 }
 
+function renderProfile() {
+  const ranked = rankedSections();
+  const enough = ranked.length >= 3;
+  const weak = enough ? ranked.slice(0, 2) : [];
+  const strong = enough ? ranked[ranked.length - 1] : null;
+  const tagFor = (sec) =>
+    weak.includes(sec) ? { cls: "weak", text: "do wzmocnienia" } : sec === strong ? { cls: "strong", text: "mocna strona" } : null;
+  const young = state.test?.date && daysBetween(state.test.date) < 14;
+  return `
+    ${radarSvg()}
+    <p class="legend small"><span class="lg-me"></span> Ty <span class="lg-norm"></span> średnia dla wieku ${esc(AGE_GROUP_NAMES[ageGroup()])}</p>
+    ${
+      enough
+        ? `<p>Najwięcej ćwiczymy: <strong>${weak.map((x) => `${SECTIONS[x].icon} ${esc(SECTIONS[x].name)}`).join(" i ")}</strong>. Mocna strona: <strong>${SECTIONS[strong].icon} ${esc(SECTIONS[strong].name)}</strong>.</p>`
+        : `<p class="muted">Zagraj w gry z co najmniej 3 sekcji (najlepiej zrób test startowy), a pokażemy Twój profil.</p>`
+    }
+    ${young ? `<p class="muted small">Profil jest jeszcze przybliżony: dokładniejszy będzie po 2 tygodniach grania.</p>` : ""}
+    ${Object.keys(SECTIONS).map((sec) => sectionRow(sec, tagFor(sec))).join("")}
+    <p class="muted small">Pionowa kreska to szacowana średnia dla Twojego wieku. Profil pokazuje, jak idzie Ci w grach NeuroMove, a nie IQ.</p>`;
+}
+
+function testCard() {
+  const t = state.test;
+  if (t && !t.finished) {
+    return `
+      <section class="card test-card">
+        <h2>🧪 Test startowy</h2>
+        <p>Ukończone gry: <strong>${t.done.length} z ${t.games.length}</strong>.</p>
+        <button class="btn primary big" data-action="test-next">▶ Kontynuuj test</button>
+      </section>`;
+  }
+  if (!t) {
+    return `
+      <section class="card test-card">
+        <h2>🧪 Test startowy</h2>
+        <p>8 krótkich gier, po jednej z każdej sekcji (ok. 8 minut). Dzięki niemu trening dobierze gry do Ciebie.</p>
+        <button class="btn primary big" data-action="start-test">Zacznij test</button>
+      </section>`;
+  }
+  if (daysBetween(t.date) >= RETEST_DAYS) {
+    return `
+      <section class="card test-card">
+        <h2>🧪 Czas na przegląd</h2>
+        <p>Minęły ${daysBetween(t.date)} dni od ostatniego testu. Zagraj w te same 8 gier i zobacz postęp.</p>
+        <button class="btn primary big" data-action="start-test">Zacznij przegląd</button>
+      </section>`;
+  }
+  return "";
+}
+
 function workoutItem(gameId, i) {
   const g = GAMES[gameId];
-  const a = AREAS[g.area];
+  const a = SECTIONS[g.section];
   const done = workoutDone().includes(gameId);
   const isNext = !done && workoutLeft()[0] === gameId;
   return `
-    <li class="workout-item ${done ? "done" : ""} ${isNext ? "next" : ""}">
+    <li class="workout-item ${done ? "done" : ""} ${isNext ? "next" : ""}" style="--sec:${a.color}">
       <span class="workout-num" aria-hidden="true">${done ? "✔" : i + 1}</span>
       <span class="game-icon" aria-hidden="true">${g.icon}</span>
       <span class="game-name">${esc(g.name)}<span class="muted small">${a.icon} ${esc(a.name)}${
-        state.today.short ? " · krótka wersja" : ` · ${LEVEL_NAMES[gameLevel(gameId) - 1]}`
+        state.today.short ? " · krótka wersja" : ` · ${levelLabel(gameId)}`
       }</span></span>
     </li>`;
 }
@@ -339,11 +507,10 @@ function renderDashboard() {
   const brainSection = `
     <section class="card">
       <div class="row space">
-        <h2>Twój mózg</h2>
+        <h2>Twój profil umysłu</h2>
         <span class="pill" title="Wynik NeuroMove">${score ? `${score} pkt` : "—"}</span>
       </div>
-      <p class="muted small">Wynik każdego obszaru rośnie, gdy grasz na wyższych poziomach i zdobywasz więcej gwiazdek (najwyżej ${MAX_SCORE}).</p>
-      ${Object.keys(AREAS).map(areaCard).join("")}
+      ${renderProfile()}
     </section>`;
 
   const gamesSection = `
@@ -354,10 +521,10 @@ function renderDashboard() {
         ${Object.entries(GAMES)
           .map(
             ([gid, g]) => `
-          <button class="btn game-item" data-action="play-free" data-game="${gid}">
+          <button class="btn game-item" data-action="play-free" data-game="${gid}" style="--sec:${SECTIONS[g.section].color}">
             <span class="game-icon" aria-hidden="true">${g.icon}</span>
-            <span class="game-name">${esc(g.name)}<span class="muted small">${AREAS[g.area].icon} ${esc(AREAS[g.area].name)} · ${
-              LEVEL_NAMES[gameLevel(gid) - 1]
+            <span class="game-name">${esc(g.name)}<span class="muted small">${SECTIONS[g.section].icon} ${esc(SECTIONS[g.section].name)} · ${
+              levelLabel(gid)
             }${state.best[gid] ? ` · rekord ${state.best[gid]}` : ""}</span></span>
           </button>`
           )
@@ -395,7 +562,7 @@ function renderDashboard() {
         <button class="btn ghost icon" data-action="settings" aria-label="Ustawienia">⚙️</button>
       </div>
     </header>
-    ${workoutSection}
+    ${state.test && !state.test.finished ? testCard() + workoutSection : workoutSection + testCard()}
     ${extras.join("")}`;
 }
 
@@ -440,12 +607,20 @@ function renderSettings() {
 
 function renderGameIntro() {
   const g = GAMES[currentGame.gameId];
-  const a = AREAS[g.area];
-  const step = currentGame.workout
-    ? `<p class="pill">Trening dnia · gra ${state.today.games.indexOf(currentGame.gameId) + 1} z ${state.today.games.length}</p>`
-    : "";
+  const a = SECTIONS[g.section];
+  const step =
+    currentGame.mode === "workout"
+      ? `<p class="pill">Trening dnia · gra ${state.today.games.indexOf(currentGame.gameId) + 1} z ${state.today.games.length}</p>`
+      : currentGame.mode === "test"
+      ? `<p class="pill">Test startowy · gra ${state.test.done.length + 1} z ${state.test.games.length}</p>`
+      : "";
+  const continuous = currentGame.gameId === "flash";
   const levelPicker = currentGame.short
     ? `<p class="note">Krótki trening — zagrasz w krótką, łatwą wersję. To też się liczy!</p>`
+    : continuous
+    ? `<p class="muted small">Trudność dopasowuje się w trakcie gry: im lepiej idzie, tym krótszy pokaz.</p>`
+    : currentGame.mode === "test"
+    ? `<p class="muted small">Graj spokojnie, jak zwykle. Tu nie ma złych wyników — to punkt startowy.</p>`
     : `<h3>Poziom trudności</h3>
        <div class="segmented">
          ${LEVEL_NAMES.map(
@@ -459,11 +634,11 @@ function renderGameIntro() {
       <button class="btn ghost" data-action="go-dashboard">← Wróć</button>
       <span></span>
     </header>
-    <section class="card center-text">
+    <section class="card center-text sec-card" style="--sec:${a.color}">
       ${step}
       <div class="logo" aria-hidden="true">${g.icon}</div>
       <h1>${esc(g.name)}</h1>
-      <p class="muted">${a.icon} Ćwiczy: ${esc(a.name)}</p>
+      <p class="sec-label">${a.icon} Sekcja: ${esc(a.name)} — ${esc(a.info)}</p>
       <p class="lead">${esc(g.rules)}</p>
       ${levelPicker}
       <button class="btn primary big" data-action="game-start">Start</button>
@@ -478,7 +653,7 @@ function renderGame() {
       <button class="btn ghost" data-action="go-dashboard">✕ Zakończ</button>
     </header>
     <section class="card game" id="game-root"></section>
-    <p class="muted small center-text">Bez pośpiechu — nie ma limitu czasu.</p>`;
+    <p class="muted small center-text">Bez pośpiechu — na odpowiedź nie ma limitu czasu.</p>`;
 }
 
 function renderWorkoutSummary() {
@@ -492,7 +667,7 @@ function renderWorkoutSummary() {
         ${games
           .map((gid) => {
             const g = GAMES[gid];
-            return `<li><span>${g.icon} ${esc(g.name)}</span><span class="muted">${state.rating[gid] ?? "—"}</span></li>`;
+            return `<li style="--sec:${SECTIONS[g.section].color}"><span>${g.icon} ${esc(g.name)}</span><span class="muted">${state.rating[gid] ?? "—"}</span></li>`;
           })
           .join("")}
       </ul>
@@ -500,21 +675,42 @@ function renderWorkoutSummary() {
     </section>`;
 }
 
+function renderTestSummary() {
+  return `
+    <section class="card center-text summary">
+      <div class="logo" aria-hidden="true">🧪</div>
+      <h1>Test ukończony!</h1>
+      <p class="lead">Oto Twój profil umysłu. Trening dnia będzie teraz częściej ćwiczył sekcje oznaczone „do wzmocnienia”.</p>
+    </section>
+    <section class="card">${renderProfile()}</section>`;
+}
+
+function nextInSession(mode) {
+  if (mode === "workout") return workoutLeft()[0] ?? null;
+  if (mode === "test") return state.test.games.find((g) => !state.test.done.includes(g)) ?? null;
+  return null;
+}
+
 function renderGameResult() {
   const r = lastResult;
   const g = GAMES[r.gameId];
   const stars = "★".repeat(r.stars) + "☆".repeat(3 - r.stars);
   const praise = ["Dobra robota — każda gra trenuje mózg!", "Bardzo dobrze!", "Znakomicie!"][r.stars - 1];
-  const nextId = r.workout ? workoutLeft()[0] : null;
+  const nextId = nextInSession(r.mode);
+  const action = r.mode === "test" ? "test-next" : "workout";
   const next = nextId
-    ? `<section class="card next-step mind">
-        <p class="task-meta">Następna gra w treningu</p>
+    ? `<section class="card next-step" style="--sec:${SECTIONS[GAMES[nextId].section].color}">
+        <p class="task-meta">${r.mode === "test" ? "Następna gra testu" : "Następna gra w treningu"}</p>
         <h3>${GAMES[nextId].icon} ${esc(GAMES[nextId].name)}</h3>
-        <button class="btn primary" data-action="workout">▶ Dalej</button>
+        ${r.swapNote ? `<p class="muted small">${esc(r.swapNote)}</p>` : ""}
+        <button class="btn primary" data-action="${action}">▶ Dalej</button>
       </section>`
-    : r.workout
+    : r.mode === "workout"
     ? renderWorkoutSummary()
+    : r.mode === "test"
+    ? renderTestSummary()
     : "";
+  const inSession = r.mode !== "free";
   return `
     <section class="card center-text">
       <div class="logo" aria-hidden="true">${g.icon}</div>
@@ -527,19 +723,36 @@ function renderGameResult() {
     </section>
     ${next}
     <div class="stack">
-      ${r.workout && nextId ? "" : `<button class="btn" data-action="play-free" data-game="${r.gameId}">↻ Zagraj jeszcze raz</button>`}
-      <button class="btn" data-action="go-dashboard">${r.workout && nextId ? "Dokończę później" : "Wróć do pulpitu"}</button>
+      ${inSession && nextId ? "" : `<button class="btn" data-action="play-free" data-game="${r.gameId}">↻ Zagraj jeszcze raz</button>`}
+      <button class="btn" data-action="go-dashboard">${inSession && nextId ? "Dokończę później" : "Wróć do pulpitu"}</button>
     </div>`;
 }
 
+// Ochrona przed frustracją: po 2 słabych grach z rzędu następna gra treningu jest z mocnej sekcji.
+function maybeSwapForStrength(stars) {
+  const t = state.today;
+  t.lowStreak = stars === 1 ? (t.lowStreak ?? 0) + 1 : 0;
+  if (t.lowStreak < 2) return "";
+  const next = workoutLeft()[0];
+  const ranked = rankedSections();
+  const strong = ranked[ranked.length - 1];
+  if (!next || !strong || GAMES[next].section === strong) return "";
+  const swap = Object.keys(GAMES).find((g) => GAMES[g].section === strong && !t.games.includes(g));
+  if (!swap) return "";
+  t.games[t.games.indexOf(next)] = swap;
+  t.lowStreak = 0;
+  return "Zamieniliśmy ją na grę z Twojej mocnej strony — dla odmiany i dobrego humoru.";
+}
+
 function finishGame(result) {
-  const { gameId, level, short, workout } = currentGame;
+  const { gameId, level, short, mode } = currentGame;
   const key = dateKey();
   const day = dayInfo(key);
-  const inWorkout = workout && !day.workout.includes(gameId);
+  const inWorkout = mode === "workout" && !day.workout.includes(gameId);
+  const inTest = mode === "test" && !state.test.done.includes(gameId);
   const full = gamePoints(level, short);
-  const gained = inWorkout ? full : Math.ceil(full / 2);
-  const score = playScore(level, result.stars, short);
+  const gained = inWorkout || inTest ? full : Math.ceil(full / 2);
+  const score = result.score ?? playScore(level, result.stars, short);
 
   day.points += gained;
   day.plays += 1;
@@ -551,16 +764,28 @@ function finishGame(result) {
   state.points += gained;
   state.stats.played++;
   if (result.stars === 3) state.stats.perfect++;
+  state.lastPlayed[gameId] = key;
+  if (result.param) state.param[gameId] = result.param;
 
+  // Test daje świeży pomiar, więc liczy się mocniej niż zwykła gra.
   const old = state.rating[gameId];
-  state.rating[gameId] = old ? Math.round(old * 0.6 + score * 0.4) : score;
+  const w = inTest ? 0.7 : 0.4;
+  state.rating[gameId] = old ? Math.round(old * (1 - w) + score * w) : score;
   const record = Boolean(state.best[gameId]) && score > state.best[gameId];
   if (record) state.stats.records++;
   state.best[gameId] = Math.max(state.best[gameId] ?? 0, score);
 
-  // Automatyczne dopasowanie trudności (krótka wersja nie zmienia poziomu).
+  if (inTest) {
+    state.test.done.push(gameId);
+    if (state.test.done.length >= state.test.games.length) {
+      state.test.finished = true;
+      state.today = null; // nowy profil = nowy dobór gier na dziś
+    }
+  }
+
+  // Automatyczne dopasowanie trudności (krótka wersja i gry z płynną trudnością nie zmieniają poziomu).
   let levelNote = "";
-  if (!short) {
+  if (!short && !result.param) {
     if (result.stars === 3 && level < 3) {
       state.gameLevel[gameId] = level + 1;
       levelNote = `Świetnie Ci idzie — następnym razem poziom: ${LEVEL_NAMES[level]}.`;
@@ -571,15 +796,16 @@ function finishGame(result) {
       state.gameLevel[gameId] = level;
     }
   }
+  const swapNote = inWorkout ? maybeSwapForStrength(result.stars) : "";
   save();
-  lastResult = { ...result, gameId, workout: inWorkout, gained, score, record, levelNote };
+  lastResult = { ...result, gameId, mode: inWorkout ? "workout" : inTest ? "test" : "free", gained, score, record, levelNote, swapNote };
   view = "game-result";
   render();
 }
 
-function openGame(gameId, workout = false) {
-  const short = Boolean(workout && state.today?.short);
-  currentGame = { gameId, workout, short, level: short ? 1 : gameLevel(gameId) };
+function openGame(gameId, mode = "free") {
+  const short = Boolean(mode === "workout" && state.today?.short);
+  currentGame = { gameId, mode, short, level: short ? 1 : gameLevel(gameId) };
   view = "game-intro";
 }
 
@@ -603,7 +829,12 @@ function render() {
   window.scrollTo(0, 0);
   if (view === "game") {
     const { gameId, level, short } = currentGame;
-    gameCleanup = PLAYERS[gameId](document.getElementById("game-root"), { level, short, onFinish: finishGame });
+    gameCleanup = PLAYERS[gameId](document.getElementById("game-root"), {
+      level,
+      short,
+      param: state.param[gameId],
+      onFinish: finishGame,
+    });
   }
 }
 
@@ -648,7 +879,21 @@ app.addEventListener("click", (e) => {
         view = "dashboard";
         break;
       }
-      openGame(next, true);
+      openGame(next, "workout");
+      break;
+    }
+    case "start-test":
+      state.test = { date: dateKey(), games: [...START_TEST], done: [], finished: false };
+      save();
+      openGame(state.test.games[0], "test");
+      break;
+    case "test-next": {
+      const next = state.test && nextInSession("test");
+      if (!next) {
+        view = "dashboard";
+        break;
+      }
+      openGame(next, "test");
       break;
     }
     case "play-free":

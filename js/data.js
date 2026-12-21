@@ -1,13 +1,28 @@
-// NeuroMove — treści gry: obszary umysłu, quiz, profile i opisy mini-gier.
+// NeuroMove — treści gry: sekcje umysłu, quiz, profile i opisy mini-gier.
 // Mechanika gier jest w js/games.js, logika i widoki w js/app.js.
 
-// Obszary, które ćwiczą gry (jak „mapa mózgu” w Peak czy Elevate).
-export const AREAS = {
-  pamiec: { name: "Pamięć", icon: "🧠" },
-  logika: { name: "Logika", icon: "🧩" },
-  koncentracja: { name: "Koncentracja", icon: "🎯" },
-  jezyk: { name: "Słowa", icon: "🔤" },
+// Osiem sekcji umysłu (opis i źródła: raport „NeuroMove — badania: trening mózgu i rodzaje gier”).
+// color — kolor sekcji na profilu, w treningu i w grach.
+export const SECTIONS = {
+  pamiec: { name: "Pamięć", icon: "🧠", color: "#7b4bb7", info: "zapamiętywanie obrazków, miejsc i zdarzeń" },
+  robocza: { name: "Pamięć robocza", icon: "🔁", color: "#3d63b8", info: "trzymanie i układanie informacji w głowie" },
+  uwaga: { name: "Uwaga", icon: "🎯", color: "#c0392b", info: "skupienie i wyszukiwanie szczegółów" },
+  szybkosc: { name: "Szybkość", icon: "⚡", color: "#d9771e", info: "tempo, w jakim mózg odbiera to, co widzi" },
+  kontrola: { name: "Kontrola", icon: "🛑", color: "#b0466e", info: "hamowanie odruchów i zmiana reguł" },
+  logika: { name: "Logika i liczby", icon: "🧩", color: "#2f7a5e", info: "rozumowanie, wzory i rachunki" },
+  slowa: { name: "Słowa", icon: "🔤", color: "#8a6d00", info: "słownictwo i praca z literami" },
+  przestrzen: { name: "Przestrzeń", icon: "🧊", color: "#1f8a99", info: "obracanie kształtów w wyobraźni" },
 };
+
+// Szacowany średni wynik sekcji (100–900) dla grupy wiekowej z pytania 1: do 17, 18–64, 65+.
+// Pierwsze przybliżenie z literatury (np. szybkość spada od ok. 20 lat, słownictwo rośnie do ok. 70).
+// Do poprawy, gdy będą dane z aplikacji.
+export const AGE_NORMS = [
+  { pamiec: 400, robocza: 380, uwaga: 380, szybkosc: 420, kontrola: 340, logika: 360, slowa: 300, przestrzen: 380 },
+  { pamiec: 400, robocza: 400, uwaga: 400, szybkosc: 400, kontrola: 400, logika: 400, slowa: 400, przestrzen: 400 },
+  { pamiec: 320, robocza: 300, uwaga: 320, szybkosc: 260, kontrola: 300, logika: 340, slowa: 460, przestrzen: 300 },
+];
+export const AGE_GROUP_NAMES = ["do 17 lat", "18–64 lata", "65+ lat"];
 
 // Odpowiedzi mają wartość 0 (A), 1 (B), 2 (C), 3 (D).
 export const QUIZ = [
@@ -42,8 +57,8 @@ export const QUIZ = [
   },
 ];
 
-// Pytanie 4 wskazuje obszar, który dostaje miejsce w każdym treningu dnia.
-export const FOCUS_AREAS = ["pamiec", "logika", "koncentracja", "jezyk"];
+// Pytanie 4 wskazuje sekcję, która dostaje premię przy doborze gier.
+export const FOCUS_SECTIONS = ["pamiec", "logika", "uwaga", "slowa"];
 
 export const PROFILES = {
   light: {
@@ -56,7 +71,7 @@ export const PROFILES = {
   daily: {
     name: "Codzienna rozgrzewka",
     icon: "☀️",
-    summary: "Trzy gry dziennie z różnych obszarów. Około pięciu minut dla głowy, bez presji.",
+    summary: "Trzy gry dziennie z różnych sekcji. Około pięciu minut dla głowy, bez presji.",
     games: 3,
     short: false,
   },
@@ -84,43 +99,59 @@ export const GAMES = {
   pairs: {
     name: "Pary obrazków",
     icon: "🃏",
-    area: "pamiec",
+    section: "pamiec",
     rules: "Odkrywaj po dwie karty. Zapamiętuj, gdzie co leży, i znajdź wszystkie pary.",
   },
   sequence: {
     name: "Powtórz kolejność",
     icon: "🔷",
-    area: "pamiec",
+    section: "robocza",
     rules: "Patrz, które pola się podświetlają. Potem dotknij ich w tej samej kolejności.",
   },
   counting: {
     name: "Liczenie w pamięci",
     icon: "➕",
-    area: "logika",
+    section: "logika",
     rules: "Policz w pamięci i dotknij dobrego wyniku. Nie ma limitu czasu.",
   },
   pattern: {
     name: "Dokończ ciąg",
     icon: "🔢",
-    area: "logika",
+    section: "logika",
     rules: "Znajdź regułę w ciągu liczb i wybierz liczbę, która pasuje na końcu.",
   },
   oddone: {
     name: "Znajdź inny",
     icon: "🔍",
-    area: "koncentracja",
+    section: "uwaga",
     rules: "Wszystkie znaki są takie same oprócz jednego. Znajdź go i dotknij.",
   },
   colors: {
     name: "Kolor czy słowo",
     icon: "🎨",
-    area: "koncentracja",
+    section: "kontrola",
     rules: "Patrz na kolor liter, nie na to, co jest napisane. Dotknij nazwy koloru, którym napisano słowo.",
   },
   anagram: {
     name: "Ułóż słowo",
     icon: "🔤",
-    area: "jezyk",
+    section: "slowa",
     rules: "Litery się pomieszały. Dotykaj ich po kolei, żeby ułożyć słowo. Obrazek podpowiada, co to jest.",
   },
+  flash: {
+    name: "Błysk",
+    icon: "⚡",
+    section: "szybkosc",
+    rules: "Na chwilę pojawi się pojazd w środku i gwiazdka z boku. Potem wskaż, jaki był pojazd i gdzie była gwiazdka. Czas pokazu skraca się, gdy idzie Ci dobrze.",
+  },
+  rotate: {
+    name: "Obróć figurę",
+    icon: "🧊",
+    section: "przestrzen",
+    rules: "Obok wzoru jest obrócona figura. Obróć ją w wyobraźni i powiedz, czy to ta sama figura, czy jej lustrzane odbicie.",
+  },
 };
+
+// Test startowy: po jednej grze z każdej sekcji, od najprostszych.
+export const START_TEST = ["flash", "oddone", "colors", "sequence", "pairs", "pattern", "anagram", "rotate"];
+export const RETEST_DAYS = 28;
