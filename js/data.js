@@ -91,7 +91,7 @@ export function pickProfile(answers) {
 // Poziom startowy gier: seniorzy i osoby, które nie lubią łamigłówek, zaczynają od łatwego.
 export function startLevel(answers) {
   if (!answers || answers.age === 2 || answers.puzzles === 0) return 1;
-  return answers.puzzles === 2 ? 2 : 1;
+  return answers.puzzles === 2 ? 2 : 1; // wyższe poziomy (do 5, Legendarny) odblokowują się same
 }
 
 // short = krótka, łatwa wersja gry (przełącznik „Krótki trening”).
@@ -149,6 +149,30 @@ export const GAMES = {
     icon: "🧊",
     section: "przestrzen",
     rules: "Obok wzoru jest obrócona figura. Obróć ją w wyobraźni i powiedz, czy to ta sama figura, czy jej lustrzane odbicie.",
+  },
+  rules: {
+    name: "Zmiana reguł",
+    icon: "🔀",
+    section: "kontrola",
+    rules: "Sortuj karty na lewo lub prawo — raz według koloru, raz według kształtu. Patrz, jaka reguła obowiązuje, bo się zmienia.",
+  },
+  faces: {
+    name: "Twarze i imiona",
+    icon: "🙂",
+    section: "pamiec",
+    rules: "Poznasz kilka osób. Zapamiętaj, jak ma na imię każda z nich, a potem przypomnij sobie imiona.",
+  },
+  tower: {
+    name: "Wieża",
+    icon: "🗼",
+    section: "logika",
+    rules: "Przenieś wszystkie krążki na słupek z flagą. Rusza się jeden krążek naraz i większy nie może leżeć na mniejszym. Spróbuj w jak najmniejszej liczbie ruchów.",
+  },
+  arrows: {
+    name: "Strzałki",
+    icon: "➡️",
+    section: "uwaga",
+    rules: "Wskaż kierunek środkowej strzałki. Strzałki obok mogą wskazywać w drugą stronę — nie daj się zmylić.",
   },
 };
 

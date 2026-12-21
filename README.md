@@ -15,14 +15,17 @@ CogniFit, Elevate, Peak, Lumosity). Ten kod to etap 1 z planu w raporcie.
 
 | Sekcja | Co ćwiczy | Gry |
 | --- | --- | --- |
-| 🧠 Pamięć | zapamiętywanie obrazków, miejsc, zdarzeń | Pary obrazków |
+| 🧠 Pamięć | zapamiętywanie obrazków, miejsc, zdarzeń | Pary obrazków, Twarze i imiona |
 | 🔁 Pamięć robocza | trzymanie i układanie informacji w głowie | Powtórz kolejność |
-| 🎯 Uwaga | skupienie, wyszukiwanie szczegółów | Znajdź inny |
-| ⚡ Szybkość | tempo przetwarzania tego, co widać | Błysk (nowa) |
-| 🛑 Kontrola | hamowanie odruchów, zmiana reguł | Kolor czy słowo |
-| 🧩 Logika i liczby | rozumowanie, wzory, rachunki | Liczenie w pamięci, Dokończ ciąg |
+| 🎯 Uwaga | skupienie, wyszukiwanie szczegółów | Znajdź inny, Strzałki |
+| ⚡ Szybkość | tempo przetwarzania tego, co widać | Błysk |
+| 🛑 Kontrola | hamowanie odruchów, zmiana reguł | Kolor czy słowo, Zmiana reguł |
+| 🧩 Logika i liczby | rozumowanie, wzory, rachunki, planowanie | Liczenie w pamięci, Dokończ ciąg, Wieża |
 | 🔤 Słowa | słownictwo, litery | Ułóż słowo |
-| 🧊 Przestrzeń | obracanie kształtów w wyobraźni | Obróć figurę (nowa) |
+| 🧊 Przestrzeń | obracanie kształtów w wyobraźni | Obróć figurę |
+
+Każda gra ma 5 poziomów: Łatwy, Średni, Trudny, Bardzo trudny, Legendarny. Poziom rośnie sam po grze
+na 3 gwiazdki i spada po grze na 1 gwiazdkę; można go też wybrać ręcznie.
 
 Nowe gry:
 - **Błysk** — wzorowany na treningu szybkości z badania ACTIVE: pojazd w środku i gwiazdka na obrzeżu
@@ -45,7 +48,12 @@ Nowe gry:
   sekcja nieużywana od 7 dni wchodzi zawsze; najsilniejsza sekcja rzadko (podtrzymanie).
   Po 2 słabych grach z rzędu następna gra jest z mocnej sekcji (ochrona przed frustracją).
 - **Krótki trening**: przełącznik, który daje krótkie, łatwe wersje gier na słabszy dzień.
-- **Wynik gry**: 100–900. Wynik sekcji to średnia jej gier, „Wynik NeuroMove” to średnia sekcji.
+- **Wynik gry** („umiejętność”): 100–1500 (poziom trudności i gwiazdki). Wynik sekcji to średnia jej gier.
+- **Poziomy rozwoju**: każda gra daje sekcji punkty rozwoju = wynik / 10. Poziom n wymaga
+  20 · (n − 1)^1,5 pkt (poziom 10 ≈ 540 pkt, 100 ≈ 19 700 pkt), bez górnej granicy.
+  „Poziom umysłu” to suma poziomów 8 sekcji. Wykres radarowy pokazuje poziomy, a jego skala
+  (5, 10, 15, 20, 30 … 100, 150 …) rośnie razem z graczem. Linia przerywana: poziom przeciętnej
+  osoby w tym wieku po tej samej liczbie gier. Starsze zapisy dostają punkty oszacowane z wyników.
 - **Punkty i poziom gracza**: gra w treningu lub teście daje pełne punkty, dodatkowa gra — połowę.
 - Ustawienia: wielkość tekstu (A / A+ / A++), wygląd (jasny / ciemny / jak w telefonie), wysoki kontrast. Postępy zapisane tylko w telefonie
   (te same co po PR 4 — aktualizacja ich nie kasuje).
