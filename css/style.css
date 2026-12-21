@@ -226,7 +226,7 @@ p { margin: 0.5em 0; }
   font: inherit; aspect-ratio: 1; min-height: 52px; border-radius: 12px; cursor: pointer;
   font-size: 2rem; background: var(--card); color: var(--text); border: 2px solid var(--line); padding: 0;
 }
-.odd-grid.letters .odd-cell { font-size: 2rem; font-weight: 700; font-family: Georgia, "Times New Roman", serif; }
+.odd-grid.glyphs .odd-cell { font-size: 2rem; font-weight: 700; font-family: Georgia, "Times New Roman", serif; }
 
 .stars { font-size: 3rem; color: #e0a100; letter-spacing: 0.1em; }
 .next-step { border-radius: 14px; padding: 14px 16px; border-left: 8px solid; text-align: left; }
@@ -338,3 +338,57 @@ body.high-contrast .shape.test rect { fill: #d6a8ff; }
 
 body.high-contrast { color-scheme: dark; }
 .segmented.theme .btn { padding: 10px 8px; font-size: 0.95rem; }
+
+/* ---------- 5 poziomów trudności i rosnący profil ---------- */
+.segmented.levels { display: grid; grid-template-columns: repeat(3, 1fr); }
+.segmented.levels .btn { padding: 10px 6px; font-size: 0.9rem; }
+.radar { max-width: 290px; }
+.radar-ring.outer { stroke: var(--muted); stroke-width: 2; }
+.radar-scale { text-anchor: middle; font-size: 11px; fill: var(--muted); font-weight: 700; }
+.radar-caption { text-align: center; color: var(--muted); margin-top: 0; }
+.stat-sub { margin: 2px 0 0; }
+.pill.mind-level { white-space: nowrap; }
+.xp-gain { font-weight: 700; color: var(--sec); }
+body.dark .xp-gain { color: color-mix(in srgb, var(--sec) 55%, #ffffff); }
+body.high-contrast .xp-gain { color: var(--text); }
+.level-up { font-size: 1.2rem; font-weight: 800; color: var(--success); }
+
+.odd-grid.dense { gap: 5px; }
+.odd-grid.dense .odd-cell { min-height: 38px; font-size: 1.4rem; border-radius: 8px; }
+.shape.small { width: 96px; height: 96px; }
+.shape-pair.three { gap: 8px; margin-top: 10px; }
+
+/* Zmiana reguł */
+.rule-cue { font-size: 1.15rem; padding: 8px 12px; border-radius: 12px; background: var(--mind-soft); margin: 0 0 8px; }
+.rule-cue.color { border-left: 8px solid #c62828; }
+.rule-cue.shape { border-left: 8px solid var(--muted); }
+.rule-cue.hidden-rule { background: var(--bg); color: var(--muted); }
+.rule-card { display: grid; place-items: center; margin: 8px 0 14px; }
+.rule-shape { width: 120px; height: 120px; fill: currentColor; }
+.rule-shape.mini { width: 26px; height: 26px; vertical-align: middle; fill: var(--muted); }
+.btn.rule-bin { font-size: 1.05rem; font-weight: 700; min-height: 96px; line-height: 1.6; }
+.rule-swatch { font-size: 1.3rem; vertical-align: middle; }
+
+/* Twarze i imiona */
+.face-big { font-size: 6rem; line-height: 1.1; margin: 6px 0; }
+.face-name { font-size: 2rem; font-weight: 800; margin: 0 0 8px; }
+.btn.answer.face-opt { font-size: 2.6rem; }
+
+/* Wieża */
+.tower { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.tower-peg { font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 230px; padding: 6px 4px 8px; border-radius: 14px; border: 2px solid var(--line); background: var(--bg); cursor: pointer; color: var(--text); }
+.tower-peg.selected { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary); }
+.tower-flag { font-size: 1.3rem; min-height: 1.6em; }
+.tower-stack { flex: 1; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; background: linear-gradient(var(--line), var(--line)) center / 6px 100% no-repeat; }
+.disc { display: block; height: 22px; border-radius: 8px; border: 2px solid rgba(0, 0, 0, 0.25); }
+.tower-peg.selected .tower-stack .disc:first-child { transform: translateY(-8px); outline: 3px solid var(--primary); }
+.tower-base { width: 100%; height: 8px; border-radius: 4px; background: var(--muted); margin-top: 3px; }
+.disc.d0 { background: #e0a100; } .disc.d1 { background: #d9771e; } .disc.d2 { background: #c0392b; }
+.disc.d3 { background: #b0466e; } .disc.d4 { background: #7b4bb7; } .disc.d5 { background: #3d63b8; } .disc.d6 { background: #1f8a99; }
+
+/* Strzałki */
+.arrows { display: flex; justify-content: center; gap: 2px; font-size: 2.4rem; line-height: 1.2; min-height: 1.3em; }
+.arrow.mid { border-bottom: 4px solid var(--mind); }
+.arrow.mid.reverse { filter: sepia(1) saturate(6) hue-rotate(-15deg); border-bottom-color: #d9771e; }
+.btn.answer.arrow-opt { font-size: 2.6rem; min-height: 84px; }
+.stroop { font-size: min(3rem, 10.5vw); }

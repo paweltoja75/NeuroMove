@@ -2,7 +2,7 @@ import {
   SECTIONS, AGE_NORMS, AGE_GROUP_NAMES, QUIZ, PROFILES, GAMES, FOCUS_SECTIONS, START_TEST, RETEST_DAYS,
   pickProfile, startLevel,
 } from "./data.js";
-import { PLAYERS, LEVEL_NAMES } from "./games.js";
+import { PLAYERS, LEVEL_NAMES, MAX_LEVEL } from "./games.js";
 
 // v2: gra tylko dla umysłu. Postępy z wersji „ciało + umysł” (v1) nie są przenoszone.
 const STORAGE_KEY = "neuromove.v2";
@@ -10,7 +10,9 @@ const POINTS_SHORT = 5;
 const POINTS_GAME = 10;
 const POINTS_LEVEL_BONUS = 2; // dodatkowe punkty za każdy wyższy poziom gry
 const POINTS_PER_PLAYER_LEVEL = 100;
-const MAX_SCORE = 900; // wynik gry: 100 (łatwy, 1 gwiazdka) … 900 (trudny, 3 gwiazdki)
+// Wynik gry: 100 (łatwy, 1 gwiazdka) … 1500 (legendarny, 3 gwiazdki).
+// Punkty rozwoju sekcji = suma wyników jej gier / 10, więc trudniejsze poziomy dają szybszy rozwój.
+const XP_DIV = 10;
 
 const app = document.getElementById("app");
 
@@ -23,7 +25,9 @@ function defaultState() {
     settings: { fontScale: 1, contrast: false, theme: "auto" }, // theme: "light" | "dark" | "auto" (jak w telefonie)
     points: 0,
     history: {}, // "RRRR-MM-DD": { points, plays: liczba gier, workout: [gameId ukończone w treningu dnia] }
-    gameLevel: {}, // poziom trudności każdej gry: 1–3
+    gameLevel: {}, // poziom trudności każdej gry: 1 (Łatwy) – 5 (Legendarny)
+    xp: {}, // punkty rozwoju każdej sekcji (rosną bez limitu)
+    secPlays: {}, // liczba gier w każdej sekcji
     rating: {}, // wynik każdej gry (100–900), średnia ważona ostatnich rozgrywek
     best: {}, // rekord każdej gry
     param: {}, // płynna trudność gier, które ją mają (np. czas pokazu w Błysku, ms)
@@ -40,14 +44,26 @@ function loadState() {
     if (!raw) return defaultState();
     const saved = JSON.parse(raw);
     const base = defaultState();
-    return {
+    const merged = {
       ...base,
       ...saved,
       settings: { ...base.settings, ...saved.settings },
       stats: { ...base.stats, ...saved.stats },
     };
+    if (!saved.xp) migrateXp(merged);
+    return merged;
   } catch {
     return defaultState();
+  }
+}
+
+// Starsze zapisy nie miały punktów rozwoju: szacujemy je z wyników gier (ok. 3 rozegrane gry na każdą grę z wynikiem).
+function migrateXp(st) {
+  for (const [gid, rating] of Object.entries(st.rating ?? {})) {
+    const sec = GAMES[gid]?.section;
+    if (!sec) continue;
+    st.xp[sec] = (st.xp[sec] ?? 0) + Math.round((rating / XP_DIV) * 3);
+    st.secPlays[sec] = (st.secPlays[sec] ?? 0) + 3;
   }
 }
 
@@ -132,6 +148,23 @@ function sectionScore(sec) {
 function brainScore() {
   const scores = Object.keys(SECTIONS).map(sectionScore).filter(Boolean);
   return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+}
+
+// Poziom rozwoju sekcji z punktów rozwoju: poziom n wymaga 20 · (n − 1)^1,5 pkt.
+// Poziom 10 ≈ 540 pkt, 30 ≈ 3 100 pkt, 100 ≈ 19 700 pkt — bez górnej granicy.
+const levelFromXp = (xp) => (Math.max(0, xp) / 20) ** (2 / 3) + 1; // ułamkowy, do wykresu
+const xpForLevel = (n) => Math.ceil(20 * (n - 1) ** 1.5);
+const sectionXp = (sec) => state.xp[sec] ?? 0;
+const sectionLevel = (sec) => Math.floor(levelFromXp(sectionXp(sec)));
+// Średnia dla wieku: tyle punktów rozwoju miałaby przeciętna osoba po tylu samych grach w tej sekcji.
+const normXp = (sec) => ((state.secPlays[sec] ?? 0) * norm(sec)) / XP_DIV;
+const mindLevel = () => Object.keys(SECTIONS).reduce((sum, sec) => sum + sectionLevel(sec), 0);
+
+// Skala wykresu rośnie z rozwojem: 5, 10, 15, 20, 30 … 100, 150, 200 … 1000 …
+function niceScale(v) {
+  const steps = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
+  const need = v * 1.12;
+  return steps.find((x) => x >= need) ?? Math.ceil(need / 500) * 500;
 }
 
 // Wynik względem średniej dla wieku (dodatni = lepiej niż przeciętnie w tej grupie wiekowej).
@@ -264,6 +297,8 @@ function badges() {
     { icon: "🧭", name: "Wszystkie sekcje", got: Object.keys(SECTIONS).every((a) => sectionScore(a) > 0) },
     { icon: "🧪", name: "Test startowy", got: Boolean(state.test?.finished) },
     { icon: "💎", name: "Wynik 600 w sekcji", got: best >= 600 },
+    { icon: "🔟", name: "Sekcja na poziomie 10", got: Object.keys(SECTIONS).some((x) => sectionLevel(x) >= 10) },
+    { icon: "👑", name: "Poziom legendarny", got: Object.values(state.gameLevel).some((l) => l >= MAX_LEVEL) },
   ];
 }
 
@@ -340,52 +375,73 @@ function renderResult() {
 
 // ---------- Widoki: pulpit ----------
 
-// Profil radarowy: 8 osi, wielokąt gracza i przerywana linia średniej dla wieku.
+// Profil radarowy: 8 osi z poziomami rozwoju. Skala (kręgi) rośnie razem z graczem,
+// więc wykres zawsze wypełnia się prawie do brzegu, a różnice między sekcjami są dobrze widoczne.
 function radarSvg() {
   const secs = Object.keys(SECTIONS);
-  const R = 120;
+  const R = 112;
   const c = 160;
+  const mine = secs.map((sec) => levelFromXp(sectionXp(sec)));
+  const avg = secs.map((sec) => levelFromXp(normXp(sec)));
+  const scale = niceScale(Math.max(...mine, ...avg, 4));
   const pt = (i, v) => {
     const a = -Math.PI / 2 + (i * 2 * Math.PI) / secs.length;
-    const r = (Math.max(0, Math.min(MAX_SCORE, v)) / MAX_SCORE) * R;
+    const r = (Math.max(0, Math.min(scale * 1.25, v)) / scale) * R;
     return [c + r * Math.cos(a), c + r * Math.sin(a)];
   };
   const poly = (vals) => vals.map((v, i) => pt(i, v).map((n) => n.toFixed(1)).join(",")).join(" ");
-  const rings = [300, 600, 900].map((v) => `<polygon class="radar-ring" points="${poly(secs.map(() => v))}"/>`).join("");
-  const axes = secs.map((_, i) => `<line class="radar-axis" x1="${c}" y1="${c}" x2="${pt(i, MAX_SCORE)[0]}" y2="${pt(i, MAX_SCORE)[1]}"/>`).join("");
-  const scores = secs.map(sectionScore);
-  const played = scores.filter(Boolean).length;
-  const mine = played >= 3 ? `<polygon class="radar-me" points="${poly(scores.map((v, i) => v || norm(secs[i])))}"/>` : "";
+  const ringVals = [0.25, 0.5, 0.75, 1].map((f) => Math.round(scale * f));
+  const rings = ringVals
+    .map((v, k) => `<polygon class="radar-ring ${k === 3 ? "outer" : ""}" points="${poly(secs.map(() => v))}"/>`)
+    .join("");
+  // liczby skali między pierwszą a drugą osią, żeby nie zasłaniały ikon
+  const ringLabels = ringVals
+    .map((v) => {
+      const [x0, y0] = pt(0, v);
+      const [x1, y1] = pt(1, v);
+      return `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${((y0 + y1) / 2).toFixed(1)}" class="radar-scale">${v}</text>`;
+    })
+    .join("");
+  const axes = secs.map((_, i) => `<line class="radar-axis" x1="${c}" y1="${c}" x2="${pt(i, scale)[0]}" y2="${pt(i, scale)[1]}"/>`).join("");
+  const played = secs.filter((sec) => sectionXp(sec) > 0).length;
+  const me = played >= 3 ? `<polygon class="radar-me" points="${poly(mine)}"/>` : "";
   const dots = secs
-    .map((sec, i) => (scores[i] ? `<circle cx="${pt(i, scores[i])[0]}" cy="${pt(i, scores[i])[1]}" r="6" fill="${SECTIONS[sec].color}"/>` : ""))
+    .map((sec, i) => (sectionXp(sec) ? `<circle cx="${pt(i, mine[i])[0]}" cy="${pt(i, mine[i])[1]}" r="6" fill="${SECTIONS[sec].color}"/>` : ""))
     .join("");
   const labels = secs
     .map((sec, i) => {
-      const [x, y] = pt(i, MAX_SCORE * 1.2);
+      const [x, y] = pt(i, scale * 1.22);
       return `<text x="${x}" y="${y}" class="radar-label">${SECTIONS[sec].icon}</text>`;
     })
     .join("");
-  return `<svg class="radar" viewBox="0 0 320 320" role="img" aria-label="Profil umysłu: wyniki 8 sekcji na tle średniej dla wieku">
+  return `<svg class="radar" viewBox="0 0 320 320" role="img" aria-label="Profil umysłu: poziomy 8 sekcji, skala do poziomu ${scale}">
     ${rings}${axes}
-    <polygon class="radar-norm" points="${poly(secs.map(norm))}"/>
-    ${mine}${dots}${labels}
-  </svg>`;
+    <polygon class="radar-norm" points="${poly(avg)}"/>
+    ${me}${dots}${ringLabels}${labels}
+  </svg>
+  <p class="radar-caption small">Skala wykresu: do poziomu <strong>${scale}</strong>. Gdy dojdziesz do brzegu, skala urośnie.</p>`;
 }
 
 function sectionRow(sec, tag) {
   const a = SECTIONS[sec];
+  const xp = sectionXp(sec);
+  const lvl = sectionLevel(sec);
+  const from = xpForLevel(lvl);
+  const to = xpForLevel(lvl + 1);
+  const pct = xp ? ((xp - from) / (to - from)) * 100 : 0;
   const score = sectionScore(sec);
-  const n = norm(sec);
   return `
     <div class="stat" style="--sec:${a.color}">
       <div class="stat-head">
         <span>${a.icon} ${esc(a.name)}${tag ? ` <span class="tag ${tag.cls}">${tag.text}</span>` : ""}</span>
-        <span class="stat-level">${score ? score : "—"}</span>
+        <span class="stat-level">${xp ? `poz. <strong>${lvl}</strong>` : "—"}</span>
       </div>
-      <div class="bar sec" role="progressbar" aria-label="${esc(a.name)}" aria-valuemin="0" aria-valuemax="${MAX_SCORE}" aria-valuenow="${score}">
-        <div style="width:${(score / MAX_SCORE) * 100}%"></div>
-        <span class="norm-mark" style="left:${(n / MAX_SCORE) * 100}%" title="Średnia dla wieku: ${n}"></span>
+      <div class="bar sec" role="progressbar" aria-label="${esc(a.name)}: postęp do poziomu ${lvl + 1}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
+        <div style="width:${pct}%"></div>
       </div>
+      <p class="stat-sub small muted">${
+        xp ? `Umiejętność ${score} · do poziomu ${lvl + 1}: ${Math.max(0, Math.ceil(to - xp))} pkt` : "Jeszcze bez gry"
+      }</p>
     </div>`;
 }
 
@@ -399,7 +455,8 @@ function renderProfile() {
   const young = state.test?.date && daysBetween(state.test.date) < 14;
   return `
     ${radarSvg()}
-    <p class="legend small"><span class="lg-me"></span> Ty <span class="lg-norm"></span> średnia dla wieku ${esc(AGE_GROUP_NAMES[ageGroup()])}</p>
+    <p class="legend small"><span class="lg-me"></span> Ty <span class="lg-norm"></span> przeciętnie (${esc(AGE_GROUP_NAMES[ageGroup()])})</p>
+    <p class="radar-caption small">Linia przerywana: poziom przeciętnej osoby w Twoim wieku po tylu samych grach.</p>
     ${
       enough
         ? `<p>Najwięcej ćwiczymy: <strong>${weak.map((x) => `${SECTIONS[x].icon} ${esc(SECTIONS[x].name)}`).join(" i ")}</strong>. Mocna strona: <strong>${SECTIONS[strong].icon} ${esc(SECTIONS[strong].name)}</strong>.</p>`
@@ -407,7 +464,7 @@ function renderProfile() {
     }
     ${young ? `<p class="muted small">Profil jest jeszcze przybliżony: dokładniejszy będzie po 2 tygodniach grania.</p>` : ""}
     ${Object.keys(SECTIONS).map((sec) => sectionRow(sec, tagFor(sec))).join("")}
-    <p class="muted small">Pionowa kreska to szacowana średnia dla Twojego wieku. Profil pokazuje, jak idzie Ci w grach NeuroMove, a nie IQ.</p>`;
+    <p class="muted small">Każda gra daje punkty rozwoju sekcji: im wyższy poziom trudności i więcej gwiazdek, tym więcej (Legendarny daje do 15× więcej niż Łatwy na 1 gwiazdkę). Profil pokazuje, jak idzie Ci w grach NeuroMove, a nie IQ.</p>`;
 }
 
 function testCard() {
@@ -492,7 +549,6 @@ function renderDashboard() {
   const doneCount = total - left.length;
   const motivation = state.answers.motivation;
   const s = streak();
-  const score = brainScore();
 
   const workoutSection = `
     <section class="card workout">
@@ -516,7 +572,7 @@ function renderDashboard() {
     <section class="card">
       <div class="row space">
         <h2>Twój profil umysłu</h2>
-        <span class="pill" title="Wynik NeuroMove">${score ? `${score} pkt` : "—"}</span>
+        <span class="pill mind-level" title="Poziom umysłu = suma poziomów 8 sekcji">🧠 Poziom ${mindLevel()}</span>
       </div>
       ${renderProfile()}
     </section>`;
@@ -640,7 +696,7 @@ function renderGameIntro() {
     : currentGame.mode === "test"
     ? `<p class="muted small">Graj spokojnie, jak zwykle. Tu nie ma złych wyników — to punkt startowy.</p>`
     : `<h3>Poziom trudności</h3>
-       <div class="segmented">
+       <div class="segmented levels">
          ${LEVEL_NAMES.map(
            (name, i) =>
              `<button class="btn ${currentGame.level === i + 1 ? "selected" : ""}" data-action="game-level" data-value="${i + 1}">${name}</button>`
@@ -680,7 +736,7 @@ function renderWorkoutSummary() {
     <section class="card center-text summary">
       <div class="logo" aria-hidden="true">🏁</div>
       <h1>Trening dnia ukończony!</h1>
-      <p class="lead">Seria: <strong>🔥 ${streak()} ${streak() === 1 ? "dzień" : "dni"}</strong> · Wynik NeuroMove: <strong>${brainScore()}</strong></p>
+      <p class="lead">Seria: <strong>🔥 ${streak()} ${streak() === 1 ? "dzień" : "dni"}</strong> · 🧠 Poziom umysłu: <strong>${mindLevel()}</strong></p>
       <ul class="summary-list">
         ${games
           .map((gid) => {
@@ -736,6 +792,8 @@ function renderGameResult() {
       <h1>${praise}</h1>
       <p class="lead">${esc(r.summary)}</p>
       <p class="pill">+${r.gained} pkt · wynik gry ${r.score}</p>
+      <p class="xp-gain" style="--sec:${SECTIONS[r.sec].color}">${SECTIONS[r.sec].icon} ${esc(SECTIONS[r.sec].name)}: +${r.xpGain} pkt rozwoju</p>
+      ${r.levelUp ? `<p class="level-up">⬆️ Nowy poziom sekcji: <strong>${r.levelUp}</strong>!</p>` : ""}
       ${r.record ? `<p class="success">Nowy rekord: ${r.score}! 🏆</p>` : ""}
       ${r.levelNote ? `<p class="muted">${esc(r.levelNote)}</p>` : ""}
     </section>
@@ -783,6 +841,12 @@ function finishGame(result) {
   state.stats.played++;
   if (result.stars === 3) state.stats.perfect++;
   state.lastPlayed[gameId] = key;
+  const sec = GAMES[gameId].section;
+  const lvlBefore = sectionLevel(sec);
+  const xpGain = Math.round(score / XP_DIV);
+  state.xp[sec] = sectionXp(sec) + xpGain;
+  state.secPlays[sec] = (state.secPlays[sec] ?? 0) + 1;
+  const lvlAfter = sectionLevel(sec);
   if (result.param) state.param[gameId] = result.param;
 
   // Test daje świeży pomiar, więc liczy się mocniej niż zwykła gra.
@@ -804,7 +868,7 @@ function finishGame(result) {
   // Automatyczne dopasowanie trudności (krótka wersja i gry z płynną trudnością nie zmieniają poziomu).
   let levelNote = "";
   if (!short && !result.param) {
-    if (result.stars === 3 && level < 3) {
+    if (result.stars === 3 && level < MAX_LEVEL) {
       state.gameLevel[gameId] = level + 1;
       levelNote = `Świetnie Ci idzie — następnym razem poziom: ${LEVEL_NAMES[level]}.`;
     } else if (result.stars === 1 && level > 1) {
@@ -816,7 +880,10 @@ function finishGame(result) {
   }
   const swapNote = inWorkout ? maybeSwapForStrength(result.stars) : "";
   save();
-  lastResult = { ...result, gameId, mode: inWorkout ? "workout" : inTest ? "test" : "free", gained, score, record, levelNote, swapNote };
+  lastResult = {
+    ...result, gameId, mode: inWorkout ? "workout" : inTest ? "test" : "free", gained, score, record, levelNote, swapNote,
+    xpGain, sec, levelUp: lvlAfter > lvlBefore ? lvlAfter : 0,
+  };
   view = "game-result";
   render();
 }
