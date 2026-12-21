@@ -47,7 +47,7 @@ Nowe gry:
 - **Krótki trening**: przełącznik, który daje krótkie, łatwe wersje gier na słabszy dzień.
 - **Wynik gry**: 100–900. Wynik sekcji to średnia jej gier, „Wynik NeuroMove” to średnia sekcji.
 - **Punkty i poziom gracza**: gra w treningu lub teście daje pełne punkty, dodatkowa gra — połowę.
-- Ustawienia: wielkość tekstu (A / A+ / A++), wysoki kontrast. Postępy zapisane tylko w telefonie
+- Ustawienia: wielkość tekstu (A / A+ / A++), wygląd (jasny / ciemny / jak w telefonie), wysoki kontrast. Postępy zapisane tylko w telefonie
   (te same co po PR 4 — aktualizacja ich nie kasuje).
 
 Pliki: `index.html`, `css/style.css`, `js/data.js` (sekcje, normy wiekowe, quiz, profile, opisy gier),
