@@ -177,7 +177,7 @@ export const PATHS = {
 // how — pytanie o mechanizm (bez oceny), sides — najmocniejsze argumenty obu stron.
 export const DILEMMAS = {
   emerytury: {
-    i: "pol", adult: true, name: "Pieniądze dla dziś czy na jutro",
+    i: "pol", adult: true, name: "Pieniądze na dziś czy na jutro",
     a: { q: "W budżecie zostaje jedna wolna pula. Na co ją przeznaczasz?", o: ["Na dodatkową wypłatę dla dzisiejszych emerytów", "Na przyszłe emerytury dzisiejszych 20-latków"] },
     b: { q: "Mija 50 lat. To Ty żyjesz z emerytury, a o puli decydują młodzi. Co powinni wybrać?", o: ["Dodatkową wypłatę dla Ciebie i innych emerytów", "Odłożenie na własną przyszłość"] },
     how: { q: "Spróbuj wyjaśnić na głos: skąd biorą się pieniądze na dzisiejsze emerytury?", w: "Głównie ze składek osób, które dziś pracują, a brakującą część dopłaca budżet z podatków. Gdy na jednego emeryta przypada mniej pracujących, trzeba zmienić składki, podatki, wiek emerytalny albo wysokość świadczeń." },
