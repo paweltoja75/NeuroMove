@@ -35,6 +35,25 @@ Nowe gry:
 - **Obróć figurę** — rotacja umysłowa: ta sama figura czy lustrzane odbicie (4, 5 lub 6 kratek,
   obroty co 90° lub co 45° na trudnym).
 
+## Zakładka „Rozwój”
+
+Druga zakładka (przycisk na dole albo przesunięcie w lewo). Uczy myślenia krytycznego na przykładach
+z tego, co kogoś naprawdę wciąga. Treści: `js/growth-data.js`, mechanika: `js/growth.js`.
+
+- **Co mnie wciąga?** Pięć wyborów „co otwierasz najpierw” ustala zainteresowania (sport, fizyka, chemia,
+  pieniądze, polityka…). Można je zmienić ręcznie.
+- **Karty na dziś**: 4 pojęcia i 1 dylemat. To samo pojęcie ma wersje dla różnych zainteresowań; jedna karta
+  dziennie jest celowo spoza nich. Każda karta mówi, dlaczego się pojawiła.
+- **Ślepe plamki**: po odpowiedzi pytamy „na ile to wiesz?”. Pewna i błędna odpowiedź wraca następnego dnia
+  na innym przykładzie. Pozostałe pojęcia wracają po 1, 7, 30 i 90 dniach.
+- **Mapa 6 systemów** i ścieżki (procent składany, wewnętrzny kat, mysi raj, prognozy). Aplikacja poleca
+  system z najniższą skutecznością odpowiedzi.
+- **Dwie strony**: dylemat, zamiana ról, mechanizm, najmocniejszy argument każdej strony.
+
+Zasady, których trzymamy się przy nowych treściach: dylematy nie mają „dobrej” odpowiedzi i obie strony
+dostają równie mocne argumenty; wyborów w dylematach nie zapisujemy i nie zgadujemy poglądów politycznych;
+tematy polityczne są ukryte do 17 lat; nie obiecujemy ochrony przed chorobami mózgu.
+
 ## Jak działa gra
 
 - **Quiz na start** (5 pytań): wiek, czas dziennie, stosunek do łamigłówek, cel, motywacja.

@@ -392,3 +392,57 @@ body.high-contrast .xp-gain { color: var(--text); }
 .arrow.mid.reverse { filter: sepia(1) saturate(6) hue-rotate(-15deg); border-bottom-color: #d9771e; }
 .btn.answer.arrow-opt { font-size: 2.6rem; min-height: 84px; }
 .stroop { font-size: min(3rem, 10.5vw); }
+
+/* ---------- Zakładki i Rozwój ---------- */
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; background: var(--card); border-top: 1px solid var(--line); padding: 4px max(8px, calc((100vw - 560px) / 2)) calc(4px + env(safe-area-inset-bottom)); }
+.tabs[hidden] { display: none; }
+.tabs .btn { flex: 1; border: 0; background: none; font-weight: 700; color: var(--muted); padding: 8px; }
+.tabs .btn[aria-current] { color: var(--primary); box-shadow: inset 0 4px var(--primary); border-radius: 0; }
+#app:has(.tabs:not([hidden])) { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+#app:has(#growth-root.running) { padding: 0; }
+
+.gr-run { min-height: 100vh; min-height: 100dvh; background: var(--k); color: #fff; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+.gr-run p { margin: 0; }
+.gr-run a { color: inherit; font-weight: 700; }
+.gr-run .btn { background: #fff; color: #1d2321; border-color: #fff; text-align: left; }
+.gr-run .btn.big { margin-top: 0; text-align: center; }
+.gr-run .btn.good { background: #d5f5d9; border-color: #1d6b2a; }
+.gr-run .btn.bad { background: #ffdcd7; border-color: #9c1c12; }
+.gr-run .btn.picked { background: #ffd84a; border-color: #ffd84a; }
+.gr-run .btn:focus-visible { outline-color: #ffd84a; }
+.gr-head { display: flex; align-items: center; gap: 12px; }
+.gr-head .btn { min-height: 48px; padding: 6px 14px; font-size: 0.9rem; flex: none; }
+.gr-prog { flex: 1; height: 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.3); overflow: hidden; }
+.gr-prog > div { height: 100%; background: #fff; }
+.gr-label { font-weight: 700; padding-top: 4px; }
+.gr-body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 8px 0; }
+.gr-body h2 { font-size: 1.4rem; line-height: 1.2; margin: 0; text-wrap: balance; }
+.gr-opts { display: flex; flex-direction: column; gap: 10px; }
+.gr-why { background: rgba(0, 0, 0, 0.28); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.gr-num { font-size: 2.4rem; font-weight: 800; line-height: 1.1; }
+.gr-like { font-size: 1.25rem; font-weight: 700; }
+.gr-bar { height: 28px; min-width: 4px; border-radius: 8px; background: #fff; }
+.gr-bar.y { background: #ffd84a; }
+#gr-sim { display: flex; flex-direction: column; gap: 6px; }
+.gr-run input[type="range"] { display: block; width: 100%; height: 48px; margin: 0; accent-color: #ffd84a; }
+
+.gr-net { position: relative; width: 100%; max-width: 400px; aspect-ratio: 1; margin: 0 auto 12px; font-size: 14px; }
+.gr-net svg { position: absolute; inset: 0; }
+.gr-net path { fill: none; stroke: var(--line); stroke-width: 1.4; }
+.gr-net button, .gr-net b { position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; border-radius: 50%; display: grid; place-content: center; text-align: center; line-height: 1.12; }
+.gr-net button { font: inherit; font-weight: 700; width: 31%; padding: 2px; background: var(--k); color: #fff; border: 4px solid var(--card); cursor: pointer; }
+.gr-net button span { font-weight: 400; margin-top: 3px; }
+.gr-net button[aria-pressed="true"] { border-color: #e0a100; }
+.gr-net button:focus-visible { outline: 4px solid var(--mind); }
+.gr-net b { left: 50%; top: 50%; width: 20%; background: var(--text); color: var(--bg); font-size: 1rem; }
+.gr-det { background: var(--k); color: #fff; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.gr-det p { margin: 0; }
+.gr-det .btn { background: #fff; color: #1d2321; border-color: #fff; text-align: left; }
+.gr-row { text-align: left; }
+.gr-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.gr-chips .btn { padding: 8px 14px; }
+.gr-chips .btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+#growth-root a { overflow-wrap: anywhere; }
+.card a { color: var(--primary); font-weight: 700; }
+body.high-contrast .gr-run, body.high-contrast .gr-det, body.high-contrast .gr-net button { background: #000; }
+body.high-contrast .gr-det, body.high-contrast .gr-why { border: 2px solid #fff; }
