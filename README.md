@@ -44,6 +44,12 @@ z tego, co kogoś naprawdę wciąga. Treści: `js/growth-data.js`, mechanika: `j
   pieniądze, polityka…). Można je zmienić ręcznie.
 - **Karty na dziś**: 4 pojęcia i 1 dylemat. To samo pojęcie ma wersje dla różnych zainteresowań; jedna karta
   dziennie jest celowo spoza nich. Każda karta mówi, dlaczego się pojawiła.
+- **Trzy stopnie pojęcia**: poznaj, zastosuj, połącz z innym systemem. Dobra powtórka w terminie podnosi stopień,
+  błąd obniża go o jeden. Po pierwszej błędnej odpowiedzi jest wskazówka i druga próba, a nie gotowe rozwiązanie.
+- **Cel i równowaga**: cel wybiera użytkownik i dostaje więcej kart z tych systemów, ale pierwszeństwo mają systemy,
+  których w danym tygodniu jeszcze nie było.
+- **Misje** (na razie „Miasto bez wody”): 5 lat decyzji, 4 wskaźniki, skutki z opóźnieniem, na końcu „wyjaśnij
+  po swojemu”. Bez wyniku i bez zapisywania decyzji.
 - **Ślepe plamki**: po odpowiedzi pytamy „na ile to wiesz?”. Pewna i błędna odpowiedź wraca następnego dnia
   na innym przykładzie. Pozostałe pojęcia wracają po 1, 7, 30 i 90 dniach.
 - **Mapa 6 systemów** i ścieżki (procent składany, wewnętrzny kat, mysi raj, prognozy). Aplikacja poleca

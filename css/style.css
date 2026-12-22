@@ -439,6 +439,10 @@ body.high-contrast .xp-gain { color: var(--text); }
 .gr-det p { margin: 0; }
 .gr-det .btn { background: #fff; color: #1d2321; border-color: #fff; text-align: left; }
 .gr-row { text-align: left; }
+.gr-week { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 4px; }
+.gr-gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: 10px 16px; }
+.gr-meter { height: 12px; margin-top: 4px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
+.gr-meter > div { height: 100%; background: #ffd84a; }
 .gr-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .gr-chips .btn { padding: 8px 14px; }
 .gr-chips .btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
