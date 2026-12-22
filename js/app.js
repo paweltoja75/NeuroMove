@@ -3,6 +3,7 @@ import {
   pickProfile, startLevel,
 } from "./data.js";
 import { PLAYERS, LEVEL_NAMES, MAX_LEVEL } from "./games.js";
+import { mountGrowth } from "./growth.js";
 
 // v2: gra tylko dla umysłu. Postępy z wersji „ciało + umysł” (v1) nie są przenoszone.
 const STORAGE_KEY = "neuromove.v2";
@@ -35,6 +36,7 @@ function defaultState() {
     test: null, // test startowy / przegląd: { date, games: [gameId], done: [gameId], finished: bool }
     stats: { played: 0, perfect: 0, records: 0 },
     today: null, // { date, games: [gameId], short: bool }
+    growth: null, // zakładka „Rozwój” (patrz js/growth.js)
   };
 }
 
@@ -888,6 +890,56 @@ function finishGame(result) {
   render();
 }
 
+// ---------- Zakładki: Trening i Rozwój ----------
+
+const TABS = { dashboard: "🎮 Trening", growth: "🌍 Rozwój" };
+
+function renderTabs() {
+  return `<nav class="tabs" aria-label="Zakładki">${Object.entries(TABS)
+    .map(([v, name]) => `<button class="btn" data-action="tab" data-value="${v}" ${view === v ? 'aria-current="page"' : ""}>${name}</button>`)
+    .join("")}</nav>`;
+}
+
+function startGrowth() {
+  const nav = app.querySelector(".tabs");
+  return mountGrowth({
+    root: document.getElementById("growth-root"),
+    state,
+    save,
+    age: ageGroup(),
+    dateKey,
+    addDays: (n) => dateKey(daysAgo(-n)),
+    onHome: (home) => (nav.hidden = !home),
+    // Ukończona sesja liczy się do serii dni tak samo jak gra.
+    onDone: (points) => {
+      const day = dayInfo();
+      day.points += points;
+      day.plays += 1;
+      state.history[dateKey()] = day;
+      state.points += points;
+    },
+  });
+}
+
+// Przesunięcie palcem w lewo otwiera Rozwój, w prawo wraca do Treningu.
+let swipe = null;
+app.addEventListener("touchstart", (e) => {
+  const nav = app.querySelector(".tabs");
+  const ok = nav && !nav.hidden && e.touches.length === 1 && e.target.type !== "range";
+  swipe = ok ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { passive: true });
+app.addEventListener("touchend", (e) => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe.x;
+  const dy = e.changedTouches[0].clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const target = dx < 0 ? "growth" : "dashboard";
+  if (view === target) return;
+  view = target;
+  render();
+}, { passive: true });
+
 function openGame(gameId, mode = "free") {
   const short = Boolean(mode === "workout" && state.today?.short);
   currentGame = { gameId, mode, short, level: short ? 1 : gameLevel(gameId) };
@@ -904,7 +956,8 @@ function render() {
     welcome: renderWelcome,
     quiz: renderQuiz,
     result: renderResult,
-    dashboard: renderDashboard,
+    dashboard: () => renderDashboard() + renderTabs(),
+    growth: () => `<div id="growth-root"></div>${renderTabs()}`,
     settings: renderSettings,
     "game-intro": renderGameIntro,
     game: renderGame,
@@ -912,6 +965,7 @@ function render() {
   };
   app.innerHTML = views[view]();
   window.scrollTo(0, 0);
+  if (view === "growth") gameCleanup = startGrowth();
   if (view === "game") {
     const { gameId, level, short } = currentGame;
     gameCleanup = PLAYERS[gameId](document.getElementById("game-root"), {
@@ -953,6 +1007,9 @@ app.addEventListener("click", (e) => {
       break;
     case "go-dashboard":
       view = "dashboard";
+      break;
+    case "tab":
+      view = value;
       break;
     case "settings":
       view = "settings";
